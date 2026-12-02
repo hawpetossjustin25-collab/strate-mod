@@ -48,7 +48,7 @@ const WEEKDAY = new RegExp(`\\b(?:on )?(?:(?:next|this) )?(?:${DAYS.join("|")})s
 const AMPM = "(a\\.? ?m\\.?|p\\.? ?m\\.?)";
 const PART = "(in the morning|in the afternoon|in the evening|at night|tonight)";
 /** "At 5 Main Street": a house number, not a time. */
-const ADDRESS_AFTER = new RegExp(`^ (?:[a-z0-9']+ ){0,2}(?:${STREET})\\b`);
+const ADDRESS_AFTER = new RegExp(`^ (?:(?!(?:at|on|in|by|near|for|with)\\b)[a-z0-9']+ ){0,2}(?:${STREET})\\b`);
 const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray, s: string) => { h: number; min: number; sure: boolean } | null }[] = [
   { re: /\b(?:at )?noon\b|\bmidday\b/, time: () => ({ h: 12, min: 0, sure: true }) },
   { re: /\b(?:at )?midnight\b/, time: () => ({ h: 0, min: 0, sure: true }) },
