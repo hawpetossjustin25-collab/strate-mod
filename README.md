@@ -84,7 +84,9 @@ The release APK is signed with a keystore that stays out of git. Point the build
 the installed app.
 
 Every release uploads three files: `strate-mod.apk`, plus `web.zip` and `update.json` from
-`npm run build && npm run release:files`. Raise `strateMod.minNative` in package.json when the code needs a newer
+`npm run build && npm run release:files`. Build with `VITE_TOMTOM_KEY` (required) and `VITE_SEATGEEK_CLIENT_ID`
+(concerts and games) set. A code-only update raises `version` in package.json but not the Android `versionName`;
+run `ALLOW_WEB_ONLY=1 npm run release:files` for it, so phones update by themselves with no Install tap. Raise `strateMod.minNative` in package.json when the code needs a newer
 Android part, so older phones get the Install button instead of code they can't run.
 
 ## Self-test and Dark RSI
