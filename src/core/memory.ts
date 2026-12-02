@@ -90,6 +90,14 @@ function overlap(a: Set<string>, b: Set<string>): number {
   return n / Math.min(a.size, b.size);
 }
 
+/** The same memory said again: the same words, or one word more or less ("tacos" / "tacos, really"). "Alex plays hockey" and "Ben plays hockey" differ by two words, so both are kept. */
+function repeats(a: Set<string>, b: Set<string>): boolean {
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+  if (!small.size || big.size - small.size > 1) return false;
+  for (const w of small) if (!big.has(w)) return false;
+  return true;
+}
+
 function clean(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
 }
@@ -218,9 +226,15 @@ export class LongMemory {
     const t = clean(text);
     if (!t) return null;
     const w = words(t);
-    const old = (replaces && this.memories.find((m) => m.id === replaces)) || this.memories.find((m) => overlap(words(m.text), w) >= 0.8 && Math.abs(words(m.text).size - w.size) <= 2);
+    const old = (replaces && this.memories.find((m) => m.id === replaces)) || this.memories.find((m) => repeats(words(m.text), w));
     const at = this.now();
     if (old) {
+      // A learned guess that repeats the driver's own words never rewrites them.
+      if (old.source === "you" && source === "learned") {
+        old.used = at;
+        this.save();
+        return old;
+      }
       old.text = t;
       old.kind = kind;
       old.importance = Math.max(old.importance, clampImportance(importance));

@@ -42,6 +42,20 @@ describe("LongMemory", () => {
     expect(m.all()).toHaveLength(1);
   });
 
+  it("keeps similar memories about different people apart", () => {
+    const m = new LongMemory(new Kv());
+    m.remember("Your son Alex plays hockey on Fridays");
+    m.remember("Your son Ben plays hockey on Fridays");
+    expect(m.all()).toHaveLength(2);
+  });
+
+  it("a learned memory that repeats the driver's words leaves them as the driver said them", () => {
+    const m = new LongMemory(new Kv());
+    m.remember("Your wife's name is Sarah", "person", "you");
+    m.apply({ summary: "", memories: [{ replaces: 0, text: "Your wife name is Sarah", kind: "person", importance: 3 }] });
+    expect(m.all()).toEqual([expect.objectContaining({ text: "Your wife's name is Sarah", source: "you" })]);
+  });
+
   it("puts the memories that fit the question first in the brain's instructions", () => {
     let t = 0;
     const m = new LongMemory(new Kv(), null, () => t);
