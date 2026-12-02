@@ -46,7 +46,7 @@ export class Assistant {
       case "addAppointment": {
         if (/^add (?:it|that|this|the (?:\w+) one) to my (?:calendar|planner|schedule|appointments)/.test(cmd.text) && this.lastList === "event") {
           const i = /the (\w+) one/.exec(cmd.text)?.[1];
-          const e = this.events.pick(i ? ORDINAL[i] ?? 0 : 0);
+          const e = this.events.pick(i ? ORDINAL[i] ?? null : null);
           if (!e) return { say: "Ask what's going on in town first." };
           if (e.start <= this.now()) return { say: `${e.name} is already going on${e.end ? `, until ${sayTime(e.end, this.now())}` : ""}. Say take me there to go now.` };
           const r = await this.planner.addParsed({ title: e.name, start: e.start, place: e.venue }, car);

@@ -18,7 +18,7 @@ function setup() {
   const planner = new Planner(router, memoryKv(), cal, now);
   const helper = new PhoneHelper(router, phone, now);
   const events = new TownEvents(
-    [{ name: "fake", fetch: async () => [{ id: "e", name: "Luke Combs", start: new Date(2026, 11, 2, 19).getTime(), end: null, venue: "FARGODOME", at: { lat: 46.9, lon: -96.8 }, kind: "Music", source: "fake" }] }],
+    [{ name: "fake", fetch: async () => [{ id: "e", name: "Luke Combs", start: new Date(2026, 11, 2, 19).getTime(), end: null, venue: "FARGODOME", at: { lat: 46.9, lon: -96.8 }, kind: "Music", source: "fake" }, { id: "c", name: "Comedy Night", start: new Date(2026, 11, 2, 21).getTime(), end: null, venue: "Sidestreet", at: { lat: 46.87, lon: -96.79 }, kind: "Comedy", source: "fake" }] }],
     now,
   );
   const a = new Assistant(planner, helper, events, now);
@@ -107,6 +107,13 @@ describe("Talk: planner, phone and town events", () => {
     expect(await t.hear("read my texts")).toContain("The last text was from Sanford");
   });
 
+  it("adds the event picked last, not the first one", async () => {
+    const t = setup();
+    await t.hear("what's going on tonight");
+    expect(await t.hear("take me to the second one")).toContain("Starting directions to Sidestreet");
+    expect(await t.hear("add it to my planner")).toContain("Added Comedy Night, 9 PM at Sidestreet");
+  });
+
   it("tells what's going on in town and adds it to the planner", async () => {
     const t = setup();
     expect(await t.hear("what's going on in town tonight")).toContain("Luke Combs at FARGODOME, 7 PM");
@@ -128,7 +135,7 @@ describe("Talk: planner, phone and town events", () => {
     const t = setup();
     await t.hear("remind me dentist today at 3 at Sanford");
     expect(await t.a.driveStarted(CAR)).toBe(
-      "One appointment today. Dentist at 3 PM at Sanford Medical Center Fargo, 12 minutes away. Leave by 2:43 PM. Going on in town today: Luke Combs at FARGODOME, 7 PM.",
+      "One appointment today. Dentist at 3 PM at Sanford Medical Center Fargo, 12 minutes away. Leave by 2:43 PM. Going on in town today: Luke Combs at FARGODOME, 7 PM. Comedy Night at Sidestreet, 9 PM.",
     );
     t.c.t = new Date(2026, 11, 2, 14, 43).getTime();
     expect(await t.a.tick(CAR)).toEqual(["Time to leave for dentist at 3 PM. Sanford Medical Center Fargo is 12 minutes away. Say take me there."]);
