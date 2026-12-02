@@ -4,6 +4,7 @@ import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
 import { isSavedPlaceWord, plausible, rankPlaces, resolvePlace } from "./places";
 import { bestCommand, parseCommand, type Command } from "./voice";
+import type { AssistResult } from "./assistant";
 
 export interface Fix {
   at: LatLon;
@@ -64,6 +65,8 @@ export class Navigator {
   private busy: Promise<void> = Promise.resolve();
   private listeners: ((s: NavState) => void)[] = [];
   private selfTest: (() => Promise<string>) | null = null;
+  private assist: ((cmd: Command, car: LatLon | null) => Promise<AssistResult | null>) | null = null;
+  private listenAgain: (() => void) | null = null;
 
   constructor(
     private readonly router: Router,
@@ -82,6 +85,19 @@ export class Navigator {
   /** What "run a self test" does (Dark RSI's full round). */
   setSelfTest(fn: () => Promise<string>): void {
     this.selfTest = fn;
+  }
+
+  /** The planner, phone and town events: tried before directions for every command. */
+  setAssistant(fn: (cmd: Command, car: LatLon | null) => Promise<AssistResult | null>, listen: () => void): void {
+    this.assist = fn;
+    this.listenAgain = listen;
+  }
+
+  /** Speaks a result from the assistant (a reminder, a text) and follows it up. */
+  async deliver(r: AssistResult): Promise<void> {
+    if (r.say) this.say(r.say);
+    if (r.goTo) await (typeof r.goTo === "string" ? this.navigateTo(r.goTo) : this.navigateToPlace(r.goTo));
+    if (r.listen) this.listenAgain?.();
   }
 
   /** Gets the route to the current destination again from where the car is. Throws if the service can't. */
@@ -115,6 +131,15 @@ export class Navigator {
   }
 
   async run(cmd: Command): Promise<void> {
+    if (this.assist) {
+      let r: AssistResult | null;
+      try {
+        r = await this.assist(cmd, this.s.car);
+      } catch {
+        r = cmd.kind === "navigate" || cmd.kind === "unknown" ? null : { say: "Sorry, that didn't work. Try again in a minute." };
+      }
+      if (r) return this.deliver(r);
+    }
     switch (cmd.kind) {
       case "navigate":
         return this.navigateTo(cmd.place, cmd.guessed === true);
@@ -151,6 +176,18 @@ export class Navigator {
         if (!this.selfTest) return this.say("The self test isn't ready yet.");
         return this.say(await this.selfTest());
       case "unknown":
+      case "addAppointment":
+      case "agenda":
+      case "removeAppointment":
+      case "events":
+      case "readTexts":
+      case "lookup":
+      case "call":
+      case "callPick":
+      case "saveContact":
+      case "goThere":
+      case "confirm":
+        if (cmd.kind !== "unknown") return this.say("That isn't ready in this build yet.");
         return this.say(
           cmd.heard.trim()
             ? `Sorry, I heard "${cmd.heard.trim()}" but didn't understand it. Say where to go, like take me to Hornbacher's.`
@@ -182,6 +219,13 @@ export class Navigator {
           : `I couldn't find ${place} around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.`,
       );
     }
+    return this.navigateToPlace(best);
+  }
+
+  /** Starts directions to a place already found (a business, an event's venue, an appointment). */
+  async navigateToPlace(best: Place): Promise<void> {
+    const car = this.s.car;
+    if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
     try {
       this.s.route = await this.router.route(car, best.at);
     } catch {

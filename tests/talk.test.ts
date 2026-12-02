@@ -120,7 +120,6 @@ describe("Talk: hearing where to go", () => {
   it.each([
     ["take me to the nearest gas station", "gas station"],
     ["where is the closest gas station", "gas station"],
-    ["find a gas station near me", "gas station"],
     ["nearest gas station", "gas station"],
     ["I need gas", null],
     ["take me to the nearest Walmart", "Walmart"],
@@ -138,16 +137,22 @@ describe("Talk: hearing where to go", () => {
     "turn the radio up",
     "what time is it",
     "thank you",
-    "yes",
-    "no",
     "is it going to rain today",
     "I love this song",
-    "call mom",
     "tell me a joke",
     "how are you doing today",
     "what's the weather like in Fargo right now",
   ])("leaves %s as not understood instead of searching for it", (heard) => {
     expect(parseCommand(heard).kind).toBe("unknown");
+  });
+
+  it.each([
+    ["yes", "confirm"],
+    ["no", "confirm"],
+    ["call mom", "call"],
+    ["find a gas station near me", "lookup"],
+  ])("hears %s as a %s command, not a place", (heard, kind) => {
+    expect(parseCommand(heard).kind).toBe(kind);
   });
 
   it.each([
