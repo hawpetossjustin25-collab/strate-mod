@@ -194,6 +194,16 @@ describe("Jarvis link", () => {
   });
 });
 
+describe("Jarvis poll that hangs", () => {
+  it("gives up after the overall wait instead of blocking Talk", async () => {
+    const kv = new Kv();
+    kv.set(JarvisBrain.KEY, JSON.stringify({ origin: "https://a.trycloudflare.com", token: "tok" }));
+    const fetchFn: FetchFn = async (url) => (url.endsWith("/api/send") ? json(200, { turn: "t1" }) : new Promise<Response>(() => undefined));
+    const j = new JarvisBrain(kv, fetchFn, async () => undefined, 50);
+    await expect(j.reply([{ role: "user", text: "hi", at: 0 }], "")).rejects.toMatchObject({ kind: "down", message: "Jarvis took too long" });
+  });
+});
+
 describe("Breaker", () => {
   it("skips a brain after two failures for a minute, and for half an hour when out of free uses", () => {
     const clock = { t: 0 };

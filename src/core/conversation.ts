@@ -250,7 +250,17 @@ export class JarvisBrain implements Brain {
     const started = Date.now();
     let after = -1;
     while (Date.now() - started < this.maxWaitMs) {
-      const r = await this.fetchFn(`${link.origin}/api/turn?id=${encodeURIComponent(turn)}&after=${after}&wait=20`, { headers: this.auth(link) });
+      const left = this.maxWaitMs - (Date.now() - started);
+      let r: Response;
+      try {
+        // Jarvis holds each poll up to 20 s; a poll that hangs past the overall wait gives up instead of blocking Talk.
+        r = await withTimeout(
+          this.fetchFn(`${link.origin}/api/turn?id=${encodeURIComponent(turn)}&after=${after}&wait=${Math.max(1, Math.min(20, Math.floor(left / 1000) - 2))}`, { headers: this.auth(link) }),
+          Math.max(1, left),
+        );
+      } catch {
+        throw new BrainError("Jarvis took too long", "down");
+      }
       if (!r.ok) throw new BrainError(`Jarvis answered ${r.status}`, "down");
       const view = (await r.json().catch(() => ({}))) as { text?: string; done?: boolean; version?: number; ask?: unknown };
       if (view.done) {
