@@ -112,6 +112,7 @@ describe("Talk: planner, phone and town events", () => {
     await t.hear("what's going on tonight");
     expect(await t.hear("take me to the second one")).toContain("Starting directions to Sidestreet");
     expect(await t.hear("add it to my planner")).toContain("Added Comedy Night, 9 PM at Sidestreet");
+    expect(await t.hear("add the 1st one to my planner")).toContain("Added Luke Combs");
   });
 
   it("tells what's going on in town and adds it to the planner", async () => {
