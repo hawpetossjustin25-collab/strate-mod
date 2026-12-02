@@ -36,7 +36,6 @@ const DRIVES: [string, RegExp][] = [
 ];
 
 describe.skipIf(!KEY)("live TomTom: Talk finds Fargo-Moorhead places", () => {
-  const router = new TomTomRouter(KEY);
   // The free TomTom plan allows 5 searches a second.
   afterEach(() => new Promise((r) => setTimeout(r, 400)));
   it.each(DRIVES)("%s", async (heard, name) => {
@@ -45,7 +44,7 @@ describe.skipIf(!KEY)("live TomTom: Talk finds Fargo-Moorhead places", () => {
     if (cmd.kind !== "navigate") return;
     const q = resolvePlace(cmd.place);
     const isPoi = (p: Place) => p.poi !== false;
-    const best = rankPlaces((await router.search(q.query, FARGO_MOORHEAD)).filter((p) => plausible(p, q, isPoi)), q, FARGO_MOORHEAD, isPoi)[0];
+    const best = rankPlaces((await new TomTomRouter(KEY).search(q.query, FARGO_MOORHEAD)).filter((p) => plausible(p, q, isPoi)), q, FARGO_MOORHEAD, isPoi)[0];
     expect(best, `nothing found for ${q.query}`).toBeDefined();
     expect(`${best!.name} ${best!.address}`).toMatch(name);
     expect(distanceM(FARGO_MOORHEAD, best!.at) / 1000).toBeLessThan(MAX_KM);
