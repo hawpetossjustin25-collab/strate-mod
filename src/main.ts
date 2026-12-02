@@ -39,7 +39,6 @@ const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: st
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const status = $("status");
-const sayBox = $("say");
 const radioAudio = $<HTMLAudioElement>("radio-audio");
 const radio = new Radio(radioAudio, kv);
 let radioProgressAt = Date.now();
@@ -52,10 +51,7 @@ const map = new GodsEyeMap($("map"), KEY);
 
 setUpUpdates();
 const hello = greetOnOpen(kv);
-if (hello) {
-  sayBox.textContent = hello;
-  speaker.say(hello);
-}
+if (hello) speaker.say(hello);
 
 if (!KEY) {
   // Not confirming lets the updater put back the last version that had directions.
@@ -124,7 +120,7 @@ function setUpHealth(rsi: DarkRsi): void {
   run.addEventListener("click", async () => {
     run.disabled = true;
     try {
-      sayBox.textContent = await rsi.selfTest();
+      await rsi.selfTest();
     } finally {
       run.disabled = false;
     }
@@ -133,10 +129,7 @@ function setUpHealth(rsi: DarkRsi): void {
 
 function start(router: TomTomRouter): void {
   const nav = new Navigator(router, store, {
-    say: (text) => {
-      sayBox.textContent = text;
-      speaker.say(text);
-    },
+    say: (text) => speaker.say(text),
   });
   let around: Surroundings | null = null;
   let aroundAt: { lat: number; lon: number } | null = null;
@@ -306,12 +299,7 @@ function start(router: TomTomRouter): void {
     talk.textContent = "Listening…";
     try {
       const heard = await listenOnce();
-      if (heard.length) {
-        sayBox.textContent = `“${heard[0]}”`;
-        await nav.hearAny(heard);
-      } else {
-        sayBox.textContent = "I didn't hear anything.";
-      }
+      if (heard.length) await nav.hearAny(heard);
     } finally {
       talk.classList.remove("listening");
       talk.textContent = "Talk";
