@@ -1,8 +1,11 @@
 /** What the driver said, turned into one command. Wording for police is always "the hoe cakes". */
+// "I need a tire shop": a place, unless it answers "did you book anything?" ("I need a follow-up Friday at 3").
+const NEED = /^(?:i need|i'm looking for|im looking for|i am looking for|looking for|we need|i want|i'm hungry for|im hungry for)(?: to find)? ((?:a|an|some|the nearest|the closest|a good|the best|a cheap) .+)$/;
+
 export type EventsWhen = "today" | "tonight" | "tomorrow" | "weekend" | "week";
 
 export type Command =
-  | { kind: "navigate"; place: string; guessed?: true }
+  | { kind: "navigate"; place: string; guessed?: true; need?: true }
   | { kind: "report" }
   | { kind: "clear" }
   | { kind: "pullOver" }
@@ -42,7 +45,7 @@ const NAVIGATE: readonly RegExp[] = [
   /^how (?:do|can|would|should) (?:i|we) (?:get|go|drive) to (.+)$/,
   /^(?:what's|what is|whats) the (?:way|route|best way|fastest way) to (.+)$/,
   /^(?:where is|where's|wheres|find me|find|search for|look up|locate)(?: the| a| an)? (.+)$/,
-  /^(?:i need|i'm looking for|im looking for|i am looking for|looking for|we need|i want|i'm hungry for|im hungry for)(?: to find)? ((?:a|an|some|the nearest|the closest|a good|the best|a cheap) .+)$/,
+  NEED,
   /^where (?:can|could|do|should|would) (?:i|we) (?:get|find|buy|grab|go for) (.+)$/,
   /^(?:is there|are there|is there a|any)(?: a| an| any| some)? (.+?) (?:near me|nearby|around here|close by|close|in town)$/,
   /^(?:navigate|navigation|directions|take me|bring me)(?: me)? (.+)$/,
@@ -86,7 +89,7 @@ export function parseCommand(heard: string): Command {
   if (assist) return assist;
   for (const re of NAVIGATE) {
     const place = cleanPlace(re.exec(req)?.[1]);
-    if (place) return { kind: "navigate", place };
+    if (place) return re === NEED ? { kind: "navigate", place, need: true } : { kind: "navigate", place };
   }
   const words = req.split(" ").length;
   if (req && words <= MAX_GUESS_WORDS && !NOT_A_PLACE.test(req)) {

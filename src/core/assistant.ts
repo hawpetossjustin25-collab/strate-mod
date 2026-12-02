@@ -46,8 +46,7 @@ export class Assistant {
       if (i != null) return { say: await this.phone.callPick(i) };
       if (this.phone.matchesChoice(loose)) return { say: await this.phone.call(loose, car) };
     }
-    // "I need a follow-up Friday at 3" answers "did you book anything?"; it isn't a place to go.
-    if (this.pending?.kind === "afterCall" && (cmd.kind === "unknown" || cmd.kind === "navigate")) {
+    if (this.pending?.kind === "afterCall" && (cmd.kind === "unknown" || (cmd.kind === "navigate" && (cmd.guessed || cmd.need)))) {
       const heard = cmd.kind === "unknown" ? cmd.heard : cmd.place;
       if (parseWhen(heard, this.now())) return this.addAfterCall(heard, car);
     }
