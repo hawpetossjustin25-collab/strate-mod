@@ -9,7 +9,7 @@
     "node": ">=24.14.0"
   },
   "strateMod": {
-    "minNative": "0.2.0"
+    "minNative": "0.3.0"
   },
   "scripts": {
     "dev": "vite",

@@ -12,6 +12,7 @@ import { DowntownFargoSource, TicketmasterSource, TownEvents, type EventSource }
 import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
+import { parseCommand } from "./core/voice";
 import { sayTime, startOfDay } from "./core/when";
 import {
   confirmStarted,
@@ -321,7 +322,14 @@ function start(router: TomTomRouter): void {
     e.preventDefault();
     const input = $<HTMLInputElement>("dest");
     const place = input.value.trim();
-    if (place) void nav.navigateTo(place);
+    // Typing works like Talk ("call mom", "find a plumber"); anything else is a place to go.
+    if (!place) return;
+    if (parseCommand(place).kind === "unknown") {
+      void nav.navigateTo(place);
+    } else {
+      input.value = "";
+      void nav.hearAny([place]);
+    }
     input.blur();
   });
   // Re-read report counts as they fade out.
@@ -339,7 +347,7 @@ function setUpPlanner(planner: Planner, events: TownEvents, nav: Navigator, assi
   const note = $("planner-note");
   const render = () => {
     const now = Date.now();
-    const end = startOfDay(new Date(now)).getTime() + 2 * 86_400_000;
+    const end = startOfDay(new Date(now)).getTime() + 7 * 86_400_000;
     const items = planner.list(now - 30 * 60_000, end);
     list.replaceChildren(
       ...(items.length
@@ -353,7 +361,7 @@ function setUpPlanner(planner: Planner, events: TownEvents, nav: Navigator, assi
             else li.append(Object.assign(document.createElement("small"), { textContent: "phone calendar" }));
             return li;
           })
-        : [Object.assign(document.createElement("li"), { textContent: "Nothing today or tomorrow." })]),
+        : [Object.assign(document.createElement("li"), { textContent: "Nothing in the next 7 days." })]),
     );
     note.textContent = planner.phoneError ? `Phone calendar: ${planner.phoneError}` : "";
   };

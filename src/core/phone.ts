@@ -90,7 +90,7 @@ export class PhoneHelper {
       if (hits[0]) return this.dial(hits[0].name, hits[0].number);
     }
     const found = await this.search(who, car);
-    if (typeof found === "string") return `I don't have ${who} in your contacts, and ${lowerFirst(found)}`;
+    if (typeof found === "string") return `I don't have ${who} in your contacts, and ${lowerFirst(found).replace(/^i /, "I ")}`;
     this.found = found;
     const best = found.find((p) => p.phone);
     if (!best) return `I found ${found[0]!.name}, but there's no phone number listed for it.`;
@@ -137,7 +137,8 @@ export class PhoneHelper {
     const body = t.text.length > MAX_READ_CHARS ? `${t.text.slice(0, MAX_READ_CHARS).replace(/\s+\S*$/, "")}...` : t.text;
     const appointment = appointmentInText(t);
     const ask = appointment ? ` That sounds like an appointment, ${sayTime(appointment.start, this.now())}. Want me to add it to your planner?` : "";
-    return { say: `Text from ${t.from}: ${body}${ask}`, appointment };
+    const end = ask && !/[.!?…]$/.test(body) ? "." : "";
+    return { say: `Text from ${t.from}: ${body}${end}${ask}`, appointment };
   }
 
   readLast(): string {

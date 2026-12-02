@@ -36,7 +36,10 @@ public class TextListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         Notification n = sbn.getNotification();
         if (n == null || getPackageName().equals(sbn.getPackageName())) return;
-        boolean messaging = MESSAGING.contains(sbn.getPackageName()) || Notification.CATEGORY_MESSAGE.equals(n.category);
+        // Chat apps not on the list still mark their texts as messages, or use Android's conversation layout.
+        boolean messaging = MESSAGING.contains(sbn.getPackageName())
+            || Notification.CATEGORY_MESSAGE.equals(n.category)
+            || "android.app.Notification$MessagingStyle".equals(n.extras.getString(Notification.EXTRA_TEMPLATE));
         if (!messaging || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || sbn.isOngoing()) return;
         Bundle x = n.extras;
         String from = str(x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));

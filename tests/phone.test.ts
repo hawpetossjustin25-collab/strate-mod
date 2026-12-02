@@ -104,7 +104,7 @@ describe("PhoneHelper", () => {
 
   it("says what went wrong", async () => {
     const { h, router } = helper();
-    expect(await h.call("nobody special", CAR)).toBe("I don't have nobody special in your contacts, and i couldn't find nobody special around Fargo-Moorhead.");
+    expect(await h.call("nobody special", CAR)).toBe("I don't have nobody special in your contacts, and I couldn't find nobody special around Fargo-Moorhead.");
     expect(await h.lookup("plumber", null)).toContain("I don't have your location yet");
     router.down = true;
     expect(await h.lookup("plumber", CAR)).toContain("can't reach the map service");
@@ -125,6 +125,13 @@ describe("texts", () => {
     const { h } = helper();
     expect(h.hearText(text("Are you on your way?"))).toEqual({ say: "Text from Mom: Are you on your way?", appointment: null });
     expect(h.readLast()).toBe("The last text was from Mom: Are you on your way?");
+  });
+
+  it("ends the text before asking about the appointment in it", () => {
+    const { h } = helper();
+    expect(h.hearText(text("Your appointment at Sanford is confirmed for Dec 9 at 10:30 AM", "Sanford Clinic")).say).toBe(
+      "Text from Sanford Clinic: Your appointment at Sanford is confirmed for Dec 9 at 10:30 AM. That sounds like an appointment, December 9 at 10:30 AM. Want me to add it to your planner?",
+    );
   });
 
   it("cuts very long texts", () => {
