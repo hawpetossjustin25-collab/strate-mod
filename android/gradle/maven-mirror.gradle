@@ -1,0 +1,7 @@
+// Google's copy of Maven Central, used in CI because Maven Central answers shared GitHub runners with 429 Too Many Requests.
+def mirror = { repos -> repos.maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+settingsEvaluated { s -> s.pluginManagement.repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } } }
+allprojects {
+  buildscript { repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } } }
+  repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+}

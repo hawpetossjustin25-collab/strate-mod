@@ -35,7 +35,7 @@ jobs:
       - name: Build the app
         env:
           VITE_TOMTOM_KEY: ${{ secrets.TOMTOM_API_KEY }}
-        run: npm run build && npx cap sync android && cd android && ./gradlew assembleDebug --no-daemon
+        run: npm run build && npx cap sync android && cd android && ./gradlew assembleDebug --no-daemon --init-script gradle/maven-mirror.gradle
       - uses: actions/upload-artifact@v4
         with:
           name: strate-mod-apk
