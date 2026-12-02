@@ -25,14 +25,14 @@ const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date |
   { re: /\btomorrow(?: morning| afternoon| evening| night)?\b|\btmrw\b/, day: (_m, n) => addDays(n, 1) },
   { re: /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/, day: (_m, n) => startOfDay(n) },
   {
-    re: new RegExp(`\\b(?:on )?(${MONTHS.join("|")}|${MONTH_SHORT.join("|")})\\.? (\\d{1,2})${ORD}\\b`),
-    day: (m, n) => monthDay(n, MONTH_SHORT.indexOf(m[1]!.slice(0, 3)), Number(m[2])),
+    re: new RegExp(`\\b(?:on )?(${MONTHS.join("|")}|${MONTH_SHORT.join("|")})\\.? (\\d{1,2})${ORD}\\b(?:,? (\\d{4})\\b)?`),
+    day: (m, n) => monthDay(n, MONTH_SHORT.indexOf(m[1]!.slice(0, 3)), Number(m[2]), false, m[3]),
   },
   {
     re: new RegExp(`\\b(?:on )?the (\\d{1,2})${ORD}(?! (?:${STREET})\\b)(?: of (${MONTHS.join("|")}))?\\b`),
     day: (m, n) => monthDay(n, m[2] ? MONTHS.indexOf(m[2]) : n.getMonth(), Number(m[1]), !m[2]),
   },
-  { re: /\b(?:on )?(\d{1,2})\/(\d{1,2})\b/, day: (m, n) => monthDay(n, Number(m[1]) - 1, Number(m[2])) },
+  { re: /\b(?:on )?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/, day: (m, n) => monthDay(n, Number(m[1]) - 1, Number(m[2]), false, m[3]) },
   {
     re: new RegExp(`\\b(?:on )?(?:(next|this) )?(${DAYS.join("|")})s?\\b`),
     day: (m, n) => {
@@ -47,7 +47,9 @@ const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date |
 const WEEKDAY = new RegExp(`\\b(?:on )?(?:(?:next|this) )?(?:${DAYS.join("|")})s?\\b`);
 const AMPM = "(a\\.? ?m\\.?|p\\.? ?m\\.?)";
 const PART = "(in the morning|in the afternoon|in the evening|at night|tonight)";
-const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray) => { h: number; min: number; sure: boolean } | null }[] = [
+/** "At 5 Main Street": a house number, not a time. */
+const ADDRESS_AFTER = new RegExp(`^ (?:[a-z0-9']+ ){0,2}(?:${STREET})\\b`);
+const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray, s: string) => { h: number; min: number; sure: boolean } | null }[] = [
   { re: /\b(?:at )?noon\b|\bmidday\b/, time: () => ({ h: 12, min: 0, sure: true }) },
   { re: /\b(?:at )?midnight\b/, time: () => ({ h: 0, min: 0, sure: true }) },
   {
@@ -61,11 +63,14 @@ const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray) => { h: number; mi
   },
   {
     re: new RegExp(`\\b(?:at |by |around |for )?(\\d{1,2})(?::(\\d{2})| (\\d{2})(?= ?(?:a\\.? ?m|p\\.? ?m)))? ?(?:o'?clock)? ?${AMPM}?(?: ${PART})?(?=$|[ ,.!?])`),
-    time: (m) => {
+    time: (m, s) => {
       const h = Number(m[1]);
       const min = Number(m[2] ?? m[3] ?? 0);
       if (min > 59) return null;
-      if (!m[2] && !m[3] && !m[4] && !m[5] && !/^(?:at|by|around|for) |o'?clock/.test(m[0].trim())) return null;
+      const bare = !m[2] && !m[3] && !m[4] && !m[5] && !/o'?clock/.test(m[0]);
+      if (bare && !/^(?:at|by|around|for) /.test(m[0].trim())) return null;
+      // "At 23 Broadway" and "at 5 Main Street" are addresses; a 24-hour time comes with minutes.
+      if (bare && (h > 12 || ADDRESS_AFTER.test(s.slice(m.index + m[0].length)))) return null;
       if (h > 23) return null;
       if (h > 12) return m[4] ? null : { h, min, sure: true };
       return withMeridiem(h, min, m[4], m[5]);
@@ -106,16 +111,24 @@ export function parseWhen(text: string, nowMs: number): When | null {
   }
   let time: { h: number; min: number; sure: boolean } | null = null;
   for (const p of TIME_PATTERNS) {
+    // A time with a.m., p.m. or minutes beats a bare hour said earlier in the sentence.
+    let guess: { t: { h: number; min: number; sure: boolean }; span: [number, number] } | null = null;
     const re = new RegExp(p.re.source, "g");
     for (let m = re.exec(s); m; m = re.exec(s)) {
       if (overlaps(spans, m.index, m.index + m[0].length)) continue;
-      time = p.time(m);
-      if (time) {
-        spans.push([m.index, m.index + m[0].length]);
+      const t = p.time(m, s);
+      if (!t) continue;
+      if (t.sure) {
+        guess = { t, span: [m.index, m.index + m[0].length] };
         break;
       }
+      guess ??= { t, span: [m.index, m.index + m[0].length] };
     }
-    if (time) break;
+    if (guess) {
+      time = guess.t;
+      spans.push(guess.span);
+      break;
+    }
   }
   if (!time) return null;
   if (!day || !WEEKDAY.test(dayWord)) {
@@ -167,8 +180,13 @@ function addDays(d: Date, n: number): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 }
 
-function monthDay(now: Date, month: number, date: number, thisMonthOnly = false): Date | null {
+function monthDay(now: Date, month: number, date: number, thisMonthOnly = false, year?: string): Date | null {
   if (month < 0 || month > 11 || date < 1 || date > 31) return null;
+  if (year) {
+    const y = year.length === 2 ? 2000 + Number(year) : Number(year);
+    const d = new Date(y, month, date);
+    return d.getMonth() === month ? d : null;
+  }
   let d = new Date(now.getFullYear(), month, date);
   if (d.getMonth() !== month) return null;
   if (d < startOfDay(now)) d = thisMonthOnly ? new Date(now.getFullYear(), month + 1, date) : new Date(now.getFullYear() + 1, month, date);

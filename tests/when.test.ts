@@ -7,6 +7,12 @@ const at = (month: number, day: number, h: number, min = 0) => new Date(2026 + (
 describe("parseWhen", () => {
   const CASES: [string, number][] = [
     ["tomorrow morning at 6", at(11, 3, 6)],
+    ["dentist tomorrow at 23 broadway at 3 pm", at(11, 3, 15)],
+    ["dentist tomorrow at 5 main street at 3", at(11, 3, 15)],
+    ["dentist december 5, 2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
+    ["dentist december 5 2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
+    ["dentist on 12/5/2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
+    ["dentist on 12/5/27 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
     ["dentist tomorrow evening at 6", at(11, 3, 18)],
     ["Friday December 11 at 3", at(11, 11, 15)],
     ["friday the 11th at 3", at(11, 11, 15)],
