@@ -124,7 +124,8 @@ describe("LongMemory", () => {
     m.queue(conv("my dentist is Dr. Lee at Sanford", "Got it."));
     expect(await m.learnPending()).toBe(1);
     expect(seen[0]![0]!.text).toMatch(/Dr. Lee/);
-    expect(m.all()[0]).toMatchObject({ text: "Their dentist is Dr. Lee at Sanford", source: "learned", kind: "person" });
+    // The driver said it, so it counts as the driver's own words.
+    expect(m.all()[0]).toMatchObject({ text: "Their dentist is Dr. Lee at Sanford", source: "you", kind: "person" });
     expect(m.recentSummaries().map((s) => s.text)).toEqual(["Talked about a dentist visit."]);
     expect(m.waiting()).toBe(0);
   });
@@ -153,6 +154,20 @@ describe("LongMemory", () => {
     const mine = m.remember("Your wife's name is Sarah", "person", "you")!;
     m.apply({ summary: "", memories: [{ replaces: mine.id, text: "Their wife is called Sara", kind: "person", importance: 3 }] });
     expect(m.all().find((x) => x.id === mine.id)!.text).toBe("Your wife's name is Sarah");
+  });
+
+  it("the driver correcting a fact replaces the old one after the look back", async () => {
+    const m = new LongMemory(new Kv(), async (_c, known) => ({
+      summary: "Changed doctors.",
+      memories: [{ replaces: known.find((k) => /Lee/.test(k.text))!.id, text: "Your primary care doctor is now Dr. Park", kind: "person", importance: 4 }],
+    }));
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    c.command("remember that my primary care doctor is Dr. Lee");
+    c.command("remember that my primary care doctor is now Dr. Park");
+    expect(m.all()).toHaveLength(2);
+    c.forget();
+    await m.learnPending();
+    expect(m.all()).toEqual([expect.objectContaining({ text: "Your primary care doctor is now Dr. Park", source: "you" })]);
   });
 
   it("lets a learned memory update an older learned one", () => {

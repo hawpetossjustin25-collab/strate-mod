@@ -477,7 +477,14 @@ export class Conversation {
     switch (req.kind) {
       case "remember": {
         const kept = m.remember(secondPerson(req.text), "fact", "you", 4);
-        return kept ? `Okay, I'll remember that ${lowerStart(kept.text)}.` : "I didn't catch what to remember.";
+        if (!kept) return "I didn't catch what to remember.";
+        const answer = `Okay, I'll remember that ${lowerStart(kept.text)}.`;
+        // Part of the conversation, so the look back can tell a correction from a new fact.
+        this.forgetOld();
+        const at = this.now();
+        this.turns = [...this.turns, { role: "user" as const, text: said, at }, { role: "model" as const, text: answer, at }].slice(-MAX_LOG);
+        this.save();
+        return answer;
       }
       case "recall": {
         const mems = m.recall("", 5);

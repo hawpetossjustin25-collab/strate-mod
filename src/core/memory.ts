@@ -239,6 +239,8 @@ export class LongMemory {
         return old;
       }
       old.text = t;
+      // A correction ("your doctor is now Dr. Park") also replaces any other copy of the new fact.
+      this.memories = this.memories.filter((m) => m === old || !repeats(words(m.text), w));
       old.kind = kind;
       old.importance = Math.max(old.importance, clampImportance(importance));
       if (source === "you") old.source = "you";
@@ -364,22 +366,26 @@ export class LongMemory {
       // Everything was erased while this look back ran: what it learned is erased too.
       if (epoch !== this.epoch) return done;
       this.pending = this.pending.slice(1);
-      this.apply(got, conv[conv.length - 1]?.at ?? this.now());
+      this.apply(got, conv[conv.length - 1]?.at ?? this.now(), conv);
       done++;
     }
     return done;
   }
 
-  apply(got: Learned, at = this.now()): void {
+  /** `conv`: the conversation it was learned from; the driver's own words there may correct what they said before. */
+  apply(got: Learned, at = this.now(), conv: readonly Line[] = []): void {
+    const said = words(conv.filter((l) => l.role === "user").map((l) => l.text).join(" "));
     const summary = clean(typeof got.summary === "string" ? got.summary : "");
     if (summary) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;
       const kind = isKind(m.kind) ? m.kind : "fact";
       const replaces = Number.isInteger(m.replaces) ? m.replaces : 0;
-      // The driver's own words win over a guess: a learned memory never overwrites one the driver gave.
+      // The driver's own words win over a guess: a memory the driver gave is only replaced by what the driver said.
       const target = this.memories.find((x) => x.id === replaces);
-      this.remember(m.text, kind, "learned", m.importance, target && target.source === "you" ? 0 : replaces);
+      const nw = words(m.text);
+      const fromDriver = nw.size > 0 && [...nw].filter((x) => said.has(x)).length / nw.size >= 0.75;
+      this.remember(m.text, kind, fromDriver ? "you" : "learned", m.importance, target && target.source === "you" && !fromDriver ? 0 : replaces);
     }
     this.save();
   }
