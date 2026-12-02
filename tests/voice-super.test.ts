@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { destination, FARGO_MOORHEAD } from "../src/core/geo";
 import { Navigator, type Chat } from "../src/core/navigator";
 import { MemoryStorage, ReportStore } from "../src/core/reports";
-import { parseCommand } from "../src/core/voice";
+import { parseCommand, typedPlace } from "../src/core/voice";
 import type { BrainReply } from "../src/core/conversation";
 import { FakeRouter } from "./fakes";
 
@@ -139,5 +139,14 @@ describe("Voice Super Test Suite: routing", () => {
     const nav = new Navigator(new FakeRouter(null, []), new ReportStore(new MemoryStorage(), () => 0), { say: (s) => said.push(s) });
     await nav.hearAny(["tell me a joke please right now"]);
     expect(said.at(-1)).toMatch(/didn't understand/);
+  });
+});
+
+describe("Voice Super Test Suite: typing", () => {
+  it.each(["Hornbacher's", "1104 2nd Ave S Moorhead", "West Acres", "tell me a joke please right now"])("typed %s is a place for the map", (typed) => {
+    expect(typedPlace(parseCommand(typed))).toBe(true);
+  });
+  it.each(["call mom", "find a tire shop", "take me to Hornbacher's"])("typed %s is a command", (typed) => {
+    expect(typedPlace(parseCommand(typed))).toBe(false);
   });
 });

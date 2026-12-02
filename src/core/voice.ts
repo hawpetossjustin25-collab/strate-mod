@@ -70,6 +70,11 @@ export function normalize(heard: string): string {
     .replace(/[.,]+$/, "");
 }
 
+/** Typed text that is a place to go: a short guessed name or address goes straight to the map, not the conversation. */
+export function typedPlace(cmd: Command): boolean {
+  return cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed === true);
+}
+
 export function parseCommand(heard: string): Command {
   const s = normalize(heard);
   if (!s) return { kind: "unknown", heard };

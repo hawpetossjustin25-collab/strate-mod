@@ -13,7 +13,7 @@ import { DowntownFargoSource, SeatGeekSource, TicketmasterSource, TownEvents, ty
 import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
-import { parseCommand } from "./core/voice";
+import { parseCommand, typedPlace } from "./core/voice";
 import { brainCheck, Conversation, GeminiBrain, JarvisBrain, parseJarvisLink } from "./core/conversation";
 import { sayTime, startOfDay } from "./core/when";
 import {
@@ -336,7 +336,7 @@ function start(router: TomTomRouter): void {
     if (parseJarvisLink(place)) {
       input.value = "";
       void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
-    } else if (parseCommand(place).kind === "unknown" && !(chat.available() && TYPED_QUESTION.test(place))) {
+    } else if (typedPlace(parseCommand(place)) && !(chat.available() && TYPED_QUESTION.test(place))) {
       void nav.navigateTo(place);
     } else {
       input.value = "";
