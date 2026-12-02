@@ -46,18 +46,21 @@ public class TextListener extends NotificationListenerService {
         String from = str(x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
         String sender = null;
         String body = null;
+        long sent = n.when;
         Parcelable[] messages = x.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (messages != null && messages.length > 0 && messages[messages.length - 1] instanceof Bundle) {
             Bundle last = (Bundle) messages[messages.length - 1];
             body = str(last.getCharSequence("text"));
             sender = str(last.getCharSequence("sender"));
+            sent = last.getLong("time", sent);
         }
         if (body == null) body = str(x.getCharSequence(Notification.EXTRA_TEXT));
         if (sender == null) sender = str(x.getCharSequence(Notification.EXTRA_TITLE));
         if (from == null) from = sender;
         else if (sender != null && !sender.equals(from)) from = sender + " in " + from;
         if (body == null || from == null) return;
-        String key = sbn.getPackageName() + "|" + from + "|" + body;
+        // The same message posted again (an updated notification) has the same send time; a repeat sent later doesn't.
+        String key = sbn.getPackageName() + "|" + from + "|" + body + "|" + sent;
         if (seen.contains(key)) return;
         seen.addLast(key);
         if (seen.size() > REMEMBER) seen.removeFirst();
