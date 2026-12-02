@@ -8,6 +8,11 @@ min_native=$(node -p 'require("./package.json").strateMod.minNative')
 native=$(sed -n 's/^ *versionName "\(.*\)"/\1/p' android/app/build.gradle)
 repo=https://github.com/hawpetossjustin25-collab/strate-mod
 [ -f dist/index.html ] || { echo "dist/ is missing: run npm run build first" >&2; exit 1; }
+# A bundle without the key would turn directions off on every phone it reaches.
+[ -n "${VITE_TOMTOM_KEY:-}" ] && grep -rqF -- "$VITE_TOMTOM_KEY" dist/assets || {
+  echo "dist/ wasn't built with the TomTom key: run VITE_TOMTOM_KEY=... npm run build, then this with the same VITE_TOMTOM_KEY" >&2
+  exit 1
+}
 if [ "$(node -p "require('./package.json').version === '$native'")" != true ] && [ "${ALLOW_WEB_ONLY:-}" != 1 ]; then
   echo "package.json is $version but the Android versionName is $native; set ALLOW_WEB_ONLY=1 for a code-only update" >&2
   exit 1
