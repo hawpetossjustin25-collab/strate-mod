@@ -248,7 +248,7 @@ function start(router: TomTomRouter): void {
     const s = nav.state;
     const where = s.car ? `The car is at latitude ${s.car.lat.toFixed(3)}, longitude ${s.car.lon.toFixed(3)}.` : "The car's location isn't known yet.";
     const going = s.destination ? ` Directions are on to ${s.destination.name}.` : "";
-    const limit = limits.current ? ` The speed limit here is ${limits.current} mph.` : "";
+    const limit = limits.here ? ` The speed limit here is ${limits.here} mph.` : "";
     return `It is ${new Date().toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${where}${going}${limit}`;
   });
   nav.setChat(chat);

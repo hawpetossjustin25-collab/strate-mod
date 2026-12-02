@@ -30,6 +30,7 @@ export const TRAIL_STEP_M = 10;
 export class SpeedLimits {
   private limit: number | null = null;
   private pending: number | null = null;
+  private agrees = false;
   private lastAt: LatLon | null = null;
   private lastHeading: number | null = null;
   private heading: number | null = null;
@@ -48,6 +49,11 @@ export class SpeedLimits {
   /** The limit last said, in mph, or null before the first one. */
   get current(): number | null {
     return this.limit;
+  }
+
+  /** The limit of the road the car is on now: null when the latest reading was another limit or none. */
+  get here(): number | null {
+    return this.agrees ? this.limit : null;
   }
 
   setEnabled(on: boolean): void {
@@ -95,6 +101,7 @@ export class SpeedLimits {
   }
 
   private heard(mph: number | null, street: string): void {
+    this.agrees = mph !== null && mph === this.limit;
     if (mph === null || mph === this.limit) {
       this.pending = null;
       return;
@@ -105,6 +112,7 @@ export class SpeedLimits {
     }
     this.pending = null;
     this.limit = mph;
+    this.agrees = true;
     this.speaker.say(street ? `Speed limit ${mph} on ${street}.` : `Speed limit ${mph}.`);
   }
 }

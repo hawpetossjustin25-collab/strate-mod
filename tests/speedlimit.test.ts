@@ -109,6 +109,22 @@ describe("Speed limits", () => {
     expect(said).toEqual(["Speed limit 35 on Main Avenue.", "Speed limit 45 on 25th Street South."]);
   });
 
+  it("doesn't report the old road's limit as here after turning onto a road with another or no limit", async () => {
+    let road: Road | null = { street: "Main Avenue", limitMph: 35 };
+    const t = setup(() => road);
+    await t.drive(90, 400);
+    expect(t.limits.here).toBe(35);
+    road = { street: "25th Street South", limitMph: null };
+    await t.drive(0, 400);
+    expect(t.limits.here).toBeNull();
+    expect(t.limits.current).toBe(35);
+    road = { street: "13th Avenue South", limitMph: 45 };
+    await t.drive(90, 120);
+    expect(t.limits.here).toBeNull();
+    await t.drive(90, 400);
+    expect(t.limits.here).toBe(45);
+  });
+
   it("stays quiet when turned off", async () => {
     const t = setup(byHeading);
     t.limits.setEnabled(false);
