@@ -29,7 +29,7 @@ const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date |
     day: (m, n) => monthDay(n, MONTH_SHORT.indexOf(m[1]!.slice(0, 3)), Number(m[2])),
   },
   {
-    re: new RegExp(`\\b(?:on )?the (\\d{1,2})${ORD}(?: of (${MONTHS.join("|")}))?\\b(?! (?:${STREET})\\b)`),
+    re: new RegExp(`\\b(?:on )?the (\\d{1,2})${ORD}(?! (?:${STREET})\\b)(?: of (${MONTHS.join("|")}))?\\b`),
     day: (m, n) => monthDay(n, m[2] ? MONTHS.indexOf(m[2]) : n.getMonth(), Number(m[1]), !m[2]),
   },
   { re: /\b(?:on )?(\d{1,2})\/(\d{1,2})\b/, day: (m, n) => monthDay(n, Number(m[1]) - 1, Number(m[2])) },

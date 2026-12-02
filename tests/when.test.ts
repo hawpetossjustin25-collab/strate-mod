@@ -69,6 +69,10 @@ describe("parseWhen", () => {
     expect(withoutWhen(text, w)).toBe("dentist at the 13th avenue clinic");
   });
 
+  it("keeps the month when a word like drive comes after the date", () => {
+    expect(parseWhen("remind me on the 13th of december drive to fargo at 3", NOW)?.at).toBe(at(11, 13, 15));
+  });
+
   it.each(CASES)("%s", (text, want) => {
     expect(parseWhen(text, NOW)?.at).toBe(want);
   });
