@@ -92,7 +92,9 @@ describe("TownEvents", () => {
       "2 things going on tonight. 1, Comedy Night at FARGODOME, 6 PM. 2, Luke Combs at FARGODOME, 7 PM. Say take me to the first one, or add the first one to my planner.",
     );
     expect(t.pick(1)?.name).toBe("Luke Combs");
+    expect(t.pick(null)?.name).toBe("Luke Combs");
     await t.say("tonight");
+    expect(t.pick(null)?.name).toBe("Comedy Night");
     expect(s.calls).toBe(1);
   });
 

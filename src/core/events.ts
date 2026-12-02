@@ -144,6 +144,7 @@ export function parseStamp(s: string): number {
 export class TownEvents {
   /** The events last read out, for "take me to the first one" and "add it to my planner". */
   found: TownEvent[] = [];
+  private picked = 0;
   errors: string[] = [];
   private cache = new Map<string, { at: number; list: TownEvent[] }>();
   private briefedDay = -1;
@@ -196,6 +197,7 @@ export class TownEvents {
       return this.errors.length === this.sources.length ? "I can't reach the event listings right now. Try again in a few minutes." : `I don't see anything listed ${label}.`;
     }
     this.found = list.slice(0, SAY_AT_MOST);
+    this.picked = 0;
     const lines = this.found.map((e, i) => `${i + 1}, ${this.line(e)}`);
     const more = list.length > SAY_AT_MOST ? ` And ${list.length - SAY_AT_MOST} more on the screen.` : "";
     return `${list.length === 1 ? "One thing" : `${list.length} things`} going on ${label}. ${lines.join(" ")}${more} Say take me to the first one, or add the first one to my planner.`;
@@ -210,11 +212,14 @@ export class TownEvents {
     const list = (await this.list("today")).filter((e) => e.end == null).slice(0, 3);
     if (!list.length) return null;
     this.found = list;
+    this.picked = 0;
     return `Going on in town today: ${list.map((e) => this.line(e)).join(" ")}`;
   }
 
+  /** The event asked about by number; with no number, the one picked last. */
   pick(index: number | null): TownEvent | null {
-    const i = index ?? 0;
+    const i = index ?? this.picked;
+    this.picked = i;
     return (i < 0 ? this.found[this.found.length + i] : this.found[i]) ?? null;
   }
 
