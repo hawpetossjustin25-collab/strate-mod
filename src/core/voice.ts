@@ -70,6 +70,11 @@ export function normalize(heard: string): string {
     .replace(/[.,]+$/, "");
 }
 
+/** What was asked without wake words, filler or "please": "Hey Lil Puppa, start over please" is "start over". */
+export function request(heard: string): string {
+  return normalize(heard).replace(FILLER, "").replace(TRAILING, "").trim();
+}
+
 /** Typed text that is a place to go: a short guessed name or address goes straight to the map, not the conversation. */
 export function typedPlace(cmd: Command): boolean {
   return cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed === true);

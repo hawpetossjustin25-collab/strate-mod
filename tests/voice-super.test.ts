@@ -126,11 +126,12 @@ describe("Voice Super Test Suite: routing", () => {
     expect(t.said.at(-1)).toMatch(/^Starting directions to Hornbacher's/);
   });
 
-  it("'start over' clears the conversation", async () => {
+  it.each(["start over", "Hey Lil Puppa, start over please", "okay new conversation", "Forget that."])("'%s' clears the conversation", async (said) => {
     const t = setup();
     await t.nav.hearAny(["tell me a joke"]);
-    await t.nav.hearAny(["start over"]);
+    await t.nav.hearAny([said]);
     expect(t.chat.forgot).toBe(1);
+    expect(t.chat.asked).toEqual(["tell me a joke"]);
     expect(t.said.at(-1)).toBe("Okay, starting fresh.");
   });
 
