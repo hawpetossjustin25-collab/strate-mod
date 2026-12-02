@@ -208,21 +208,68 @@ describe("LongMemory", () => {
     expect(m.all()).toHaveLength(1);
   });
 
-  it("a fact remembered then forgotten is not learned back when the conversation ends", async () => {
-    let seen: readonly Line[] = [];
-    const m = new LongMemory(new Kv(), async (c) => {
-      seen = c;
-      return { summary: "", memories: [] };
-    });
+  it("a fact forgotten mid-conversation is not learned back, and the rest of the chat stays", async () => {
+    const m = new LongMemory(new Kv(), async () => ({
+      summary: "",
+      memories: [
+        { replaces: 0, text: "Your dog is called Max", kind: "fact", importance: 3 },
+        { replaces: 0, text: "Your wife is Sarah", kind: "person", importance: 3 },
+      ],
+    }));
     const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
-    await c.ask("what's a good name for a dog?");
     c.command("remember that my dog is called Max");
-    await c.ask("my dog is called Max by the way");
-    c.command("forget that my dog is called Max");
+    await c.ask("my dog is called Max and my wife is Sarah");
+    expect(c.command("forget that my dog is called Max")).toMatch(/forgot/);
+    expect(c.history().map((t) => t.text)).toContain("my dog is called Max and my wife is Sarah");
     c.forget();
     await m.learnPending();
-    expect(seen.length).toBeGreaterThan(0);
-    expect(seen.some((l) => /Max/.test(l.text))).toBe(false);
+    expect(m.all().map((x) => x.text)).toEqual(["Your wife is Sarah"]);
+  });
+
+  it("a fact forgotten before a conversation can be learned again from it", async () => {
+    let t = 500;
+    const m = new LongMemory(new Kv(), async () => ({ summary: "", memories: [{ replaces: 0, text: "Your dog is called Max", kind: "fact", importance: 3 }] }), () => t);
+    m.remember("Your dog is called Max");
+    m.forget("my dog is called Max");
+    t = 2000;
+    m.queue(conv("my dog is called Max", "Nice."));
+    await m.learnPending();
+    expect(m.all().map((x) => x.text)).toEqual(["Your dog is called Max"]);
+  });
+
+  it("forgetting survives a restart", async () => {
+    const kv = new Kv();
+    const m = new LongMemory(kv);
+    m.remember("Your dog is called Max");
+    m.forget("my dog is called Max");
+    const again = new LongMemory(kv);
+    again.apply({ summary: "", memories: [{ replaces: 0, text: "Your dog is called Max", kind: "fact", importance: 3 }] }, 0, conv("my dog is called Max", "Ok."));
+    expect(again.all()).toHaveLength(0);
+  });
+
+  it("a correction in the same look back is never retired with the old fact", () => {
+    const m = new LongMemory(new Kv());
+    const old = m.remember("Your dentist is Dr. Lee", "person", "learned")!;
+    m.apply({ summary: "", memories: [{ replaces: old.id, text: "Your dentist is Dr. Park", kind: "person", importance: 3 }], outdated: [old.id] }, 0, conv("my dentist is Dr. Park now", "Ok."));
+    expect(m.all().map((x) => x.text)).toEqual(["Your dentist is Dr. Park"]);
+  });
+
+  it("a short fact the driver corrects is retired", () => {
+    const m = new LongMemory(new Kv());
+    const lee = m.remember("Your dentist is Lee", "person", "you")!;
+    m.remember("Your dentist is Park", "person", "you");
+    m.apply({ summary: "", memories: [], outdated: [lee.id] }, 0, conv("remember that my dentist is Park", "Ok."));
+    expect(m.all().map((x) => x.text)).toEqual(["Your dentist is Park"]);
+  });
+
+  it("an update that matches another memory merges them, so forget removes the fact", () => {
+    const m = new LongMemory(new Kv());
+    const old = m.remember("Your dog is Max", "fact", "learned")!;
+    m.remember("Your dog is called Max the beagle", "fact", "learned");
+    m.apply({ summary: "", memories: [{ replaces: old.id, text: "Your dog is called Max the beagle", kind: "fact", importance: 3 }] });
+    expect(m.all()).toHaveLength(1);
+    m.forget("my dog Max the beagle");
+    expect(m.all()).toHaveLength(0);
   });
 
   it("drops a memory the look back calls outdated, only if the driver talked about it", () => {

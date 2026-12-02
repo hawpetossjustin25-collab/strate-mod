@@ -60,6 +60,7 @@ export const SUMMARIES_SHOWN = 3;
 export const MAX_TEXT = 300;
 /** "Forget everything" only erases when said again within this long. */
 export const ERASE_CONFIRM_MS = 30_000;
+const MAX_FORGOTTEN = 50;
 
 interface Saved {
   v: 1;
@@ -67,6 +68,8 @@ interface Saved {
   memories: Memory[];
   summaries: Summary[];
   pending: Line[][];
+  /** What the driver told it to forget, so a look back over an older conversation doesn't learn it again. */
+  forgotten?: Summary[];
 }
 
 const STOP = new Set(
@@ -95,6 +98,16 @@ function overlap(a: Set<string>, b: Set<string>): number {
 /** Most of `of`'s words are in `by`. */
 function covers(by: Set<string>, of: Set<string>): boolean {
   return of.size > 0 && [...of].filter((w) => by.has(w)).length / of.size >= 0.6;
+}
+
+/** Everything but the one detail that changed ("your dentist is Lee" and "my dentist is now Park"). */
+function sameSubject(by: Set<string>, of: Set<string>): boolean {
+  const hits = [...of].filter((w) => by.has(w)).length;
+  return hits > 0 && hits >= Math.min(Math.ceil(of.size * 0.6), of.size - 1);
+}
+
+function sameWords(a: Set<string>, b: Set<string>): boolean {
+  return a.size === b.size && [...a].every((w) => b.has(w));
 }
 
 /** The same memory said again: the same words, or one word more or less ("tacos" / "tacos, really"). "Alex plays hockey" and "Ben plays hockey" differ by two words, so both are kept. */
@@ -147,7 +160,8 @@ function parse(raw: string | null): Saved | null {
     const summaries = d.summaries.filter((s): s is Summary => !!s && typeof s.text === "string" && typeof s.at === "number");
     const pending = d.pending.filter((c): c is Line[] => Array.isArray(c) && c.every(validLine));
     const nextId = Math.max(Number(d.nextId) || 1, ...d.memories.map((m) => m.id + 1));
-    return { v: 1, nextId, memories: d.memories, summaries, pending };
+    const forgotten = (Array.isArray(d.forgotten) ? d.forgotten : []).filter((s): s is Summary => !!s && typeof s.text === "string" && typeof s.at === "number");
+    return { v: 1, nextId, memories: d.memories, summaries, pending, forgotten };
   } catch {
     return null;
   }
@@ -197,6 +211,7 @@ export class LongMemory {
   private memories: Memory[] = [];
   private summaries: Summary[] = [];
   private pending: Line[][] = [];
+  private forgotten: Summary[] = [];
   private nextId = 1;
   private eraseAskedAt = -Infinity;
   private learning: Promise<number> | null = null;
@@ -246,6 +261,10 @@ export class LongMemory {
         return old;
       }
       old.text = t;
+      // An update that now says exactly what another memory says merges the two.
+      const copies = this.memories.filter((m) => m !== old && sameWords(words(m.text), w));
+      if (copies.some((m) => m.source === "you")) old.source = "you";
+      this.memories = this.memories.filter((m) => !copies.includes(m));
       old.kind = kind;
       old.importance = Math.max(old.importance, clampImportance(importance));
       if (source === "you") old.source = "you";
@@ -276,6 +295,7 @@ export class LongMemory {
     }
     if (!best) return null;
     this.memories = this.memories.filter((m) => m !== best);
+    this.forgotten = [...this.forgotten, { at: this.now(), text: best.text }].slice(-MAX_FORGOTTEN);
     this.save();
     return best;
   }
@@ -293,6 +313,7 @@ export class LongMemory {
     this.memories = [];
     this.summaries = [];
     this.pending = [];
+    this.forgotten = [];
     this.save();
     return "erased";
   }
@@ -384,28 +405,30 @@ export class LongMemory {
     const told = conv.filter((l) => l.role === "user" && parseMemoryRequest(l.text)?.kind === "remember").map((l) => words(l.text));
     const summary = clean(typeof got.summary === "string" ? got.summary : "");
     if (summary) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
+    // Forgotten while (or after) this conversation happened: it isn't learned back from it.
+    const started = conv[0]?.at ?? -Infinity;
+    const gone = this.forgotten.filter((f) => f.at >= started).map((f) => words(f.text));
+    const kept = new Set<number>();
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;
+      const mw = words(m.text);
+      if (gone.some((g) => covers(mw, g) || covers(g, mw))) continue;
       const kind = isKind(m.kind) ? m.kind : "fact";
       const replaces = Number.isInteger(m.replaces) ? m.replaces : 0;
       // The driver's own words win over a guess: a learned memory never overwrites one the driver gave.
       const target = this.memories.find((x) => x.id === replaces);
-      this.remember(m.text, kind, "learned", m.importance, target && target.source === "you" ? 0 : replaces);
+      const saved = this.remember(m.text, kind, "learned", m.importance, target && target.source === "you" ? 0 : replaces);
+      if (saved) kept.add(saved.id);
     }
     // Only a memory the driver talked about in this conversation can be outdated by it, and one the driver gave
     // only by another "remember that ..." about the same thing ("remember my doctor is now Dr. Park").
     const outdated = new Set(Array.isArray(got.outdated) ? got.outdated.filter((id) => Number.isInteger(id)) : []);
     this.memories = this.memories.filter((x) => {
-      if (!outdated.has(x.id)) return true;
+      if (!outdated.has(x.id) || kept.has(x.id)) return true;
       const xw = words(x.text);
-      return !(x.source === "you" ? told.some((l) => covers(l, xw)) : covers(said, xw));
+      return !(x.source === "you" ? told.some((l) => sameSubject(l, xw)) : sameSubject(said, xw));
     });
     this.save();
-  }
-
-  /** True when `text` is about the memory: it says most of the memory's words. */
-  about(text: string, m: Memory): boolean {
-    return covers(words(text), words(m.text));
   }
 
   /** For the self-test: the store reads back what was saved. */
@@ -445,11 +468,12 @@ export class LongMemory {
     this.memories = d.memories.map((m) => ({ ...m }));
     this.summaries = d.summaries;
     this.pending = d.pending;
+    this.forgotten = d.forgotten ?? [];
     this.nextId = d.nextId;
   }
 
   private snapshot(): string {
-    const d: Saved = { v: 1, nextId: this.nextId, memories: this.memories, summaries: this.summaries, pending: this.pending };
+    const d: Saved = { v: 1, nextId: this.nextId, memories: this.memories, summaries: this.summaries, pending: this.pending, forgotten: this.forgotten };
     return JSON.stringify(d);
   }
 

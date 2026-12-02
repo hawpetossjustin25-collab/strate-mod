@@ -494,12 +494,6 @@ export class Conversation {
       }
       case "forget": {
         const gone = m.forget(req.text);
-        if (gone) {
-          // What told it goes too, or the look back would learn it again.
-          this.turns = this.turns.filter((t) => !m.about(t.text, gone));
-          this.notes = this.notes.filter((t) => !m.about(t.text, gone));
-          this.save();
-        }
         return gone ? `Okay, I forgot that ${lowerStart(gone.text).replace(/[.!?]+$/, "")}.` : "I don't have a memory like that.";
       }
       case "forgetAll": {
