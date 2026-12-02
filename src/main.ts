@@ -37,6 +37,8 @@ const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | unde
 const GEMINI_KEY = (import.meta.env.VITE_GEMINI_KEY as string | undefined) ?? "";
 const SEATGEEK_CLIENT_ID = (import.meta.env.VITE_SEATGEEK_CLIENT_ID as string | undefined) ?? "";
 const TICK_EVERY_MS = 60_000;
+/** Typed text is a place to go unless it reads like a question, which Talk's conversation answers instead. */
+const TYPED_QUESTION = /\?\s*$|^(?:what|what's|why|who|who's|when|how|is|are|can|could|would|will|tell|do|does|did|explain|hi|hello|hey)\b/i;
 const ROUND_EVERY_MS = 5_000;
 const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -329,12 +331,12 @@ function start(router: TomTomRouter): void {
     e.preventDefault();
     const input = $<HTMLInputElement>("dest");
     const place = input.value.trim();
-    // Typing works like Talk ("call mom", "find a plumber"); anything else is a place to go.
+    // Typing works like Talk ("call mom", "find a plumber", questions); anything else is a place to go.
     if (!place) return;
     if (parseJarvisLink(place)) {
       input.value = "";
       void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
-    } else if (parseCommand(place).kind === "unknown") {
+    } else if (parseCommand(place).kind === "unknown" && !(chat.available() && TYPED_QUESTION.test(place))) {
       void nav.navigateTo(place);
     } else {
       input.value = "";
