@@ -3,7 +3,7 @@ import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./gu
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
 import { findKind, isSavedPlaceWord, placesLike, plausible, rankPlaces, resolvePlace, sayOthers, streetOf } from "./places";
-import { bestCommand, parseCommand, request, typedPlace, type Command } from "./voice";
+import { asked, bestCommand, parseCommand, request, START_OVER, typedPlace, type Command } from "./voice";
 import type { AssistResult } from "./assistant";
 import type { BrainReply } from "./conversation";
 
@@ -419,11 +419,11 @@ export class Navigator {
 
   private async talk(heard: string): Promise<void> {
     const chat = this.chat!;
-    if (/^(?:start over|new conversation|forget (?:that|it|this conversation|what i said)|change the subject)$/.test(request(heard))) {
+    if (START_OVER.test(request(heard))) {
       chat.forget();
       return this.say("Okay, starting fresh.");
     }
-    const said = chat.command?.(request(heard));
+    const said = chat.command?.(asked(heard));
     if (said) return this.say(said);
     const r = await chat.ask(heard);
     if (r.text) this.say(r.text);

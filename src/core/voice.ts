@@ -72,6 +72,20 @@ export function normalize(heard: string): string {
     .replace(/[.,]+$/, "");
 }
 
+/** Ending the conversation: "start over", "new conversation", "forget that". */
+export const START_OVER = /^(?:start over|new conversation|forget (?:that|it|this conversation|what i said)|change the subject)$/;
+
+/** request() keeping the driver's capitals, for words that are kept ("remember my wife is Sarah"). */
+export function asked(heard: string): string {
+  return heard
+    .trim()
+    .replace(/[’']/g, "'")
+    .replace(/[.!?]+$/, "")
+    .replace(new RegExp(FILLER.source, "i"), "")
+    .replace(new RegExp(TRAILING.source, "i"), "")
+    .trim();
+}
+
 /** What was asked without wake words, filler or "please": "Hey Lil Puppa, start over please" is "start over". */
 export function request(heard: string): string {
   return normalize(heard).replace(FILLER, "").replace(TRAILING, "").trim();
@@ -87,7 +101,8 @@ const TYPED_QUESTION = /\?\s*$|^(?:what|what's|why|who|who's|when|how|is|are|can
 
 /** Where-box text that goes straight to the map; memory requests and (with a brain) questions go to Talk instead. */
 export function typedForMap(text: string, canTalk: boolean): boolean {
-  return typedPlace(parseCommand(text)) && !parseMemoryRequest(text) && !(canTalk && TYPED_QUESTION.test(text));
+  if (!typedPlace(parseCommand(text)) || parseMemoryRequest(asked(text)) || START_OVER.test(request(text))) return false;
+  return !(canTalk && (TYPED_QUESTION.test(text) || CONVERSATIONAL.test(request(text))));
 }
 
 export function parseCommand(heard: string): Command {

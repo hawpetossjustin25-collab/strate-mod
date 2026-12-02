@@ -187,6 +187,23 @@ describe("Voice Super Test Suite: typing", () => {
     },
   );
 
+  it.each(["start over", "Start over please", "new conversation"])("typed %s starts over instead of searching the map", (typed) => {
+    expect(typedForMap(typed, true)).toBe(false);
+    expect(typedForMap(typed, false)).toBe(false);
+  });
+
+  it.each(["my dog is called Max and I love tacos", "my wife's name is Sarah", "I like spicy food"])("typed %s is talk when a brain can answer", (typed) => {
+    expect(typedForMap(typed, true)).toBe(false);
+  });
+
+  it("keeps the driver's capitals in what's remembered, without the wake words", async () => {
+    const t = setup();
+    let got = "";
+    (t.chat as unknown as { command: (s: string) => string | null }).command = (s) => ((got = s), "ok");
+    await t.nav.hearAny(["Hey Lil Puppa, remember that my wife's name is Sarah please"]);
+    expect(got).toBe("remember that my wife's name is Sarah");
+  });
+
   it("a typed question goes to the map only when no brain can answer", () => {
     expect(typedForMap("who wrote the hobbit", true)).toBe(false);
     expect(typedForMap("who wrote the hobbit", false)).toBe(true);
