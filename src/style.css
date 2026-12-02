@@ -1,0 +1,19 @@
+@import "cesium/Build/Cesium/Widgets/widgets.css";
+:root { color-scheme: dark; font-family: system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; background: #0b0f14; color: #e8eef5; overflow: hidden; }
+#map { position: fixed; inset: 0; }
+#top { position: fixed; top: env(safe-area-inset-top); left: 8px; right: 8px; padding: 10px 12px; margin-top: 8px;
+  background: rgba(11, 15, 20, 0.85); border-radius: 12px; }
+#status { font-size: 15px; opacity: 0.85; }
+#say { font-size: 18px; font-weight: 600; margin-top: 4px; min-height: 1.2em; }
+#layers { position: fixed; top: calc(env(safe-area-inset-top) + 96px); left: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { background: rgba(11, 15, 20, 0.85); padding: 4px 10px; border-radius: 999px; font-size: 13px; }
+.chip.hc { background: rgba(170, 30, 30, 0.9); }
+#where { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 84px); }
+#dest { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px 14px; border-radius: 12px; border: 0;
+  background: rgba(23, 30, 40, 0.95); color: inherit; }
+#bar { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 12px); display: flex; gap: 8px; }
+#bar button { flex: 1; font-size: 16px; padding: 14px 6px; border-radius: 12px; border: 0; background: #1d2633; color: inherit; }
+#bar button.big { background: #1f6feb; font-weight: 700; }
+#bar button.listening { background: #d29922; }
+#btn-report { background: #8b1e1e !important; }

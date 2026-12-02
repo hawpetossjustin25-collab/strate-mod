@@ -1,0 +1,284 @@
+import { bearingDeg, distanceM, METERS_PER_MILE, miles, nearestOnPath, type LatLon } from "./geo";
+import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./guidance";
+import type { ReportStore } from "./reports";
+import type { Place, Route, Router } from "./tomtom";
+import { parseCommand, type Command } from "./voice";
+
+export interface Fix {
+  at: LatLon;
+  /** Meters per second, null when the phone doesn't know. */
+  speedMps: number | null;
+  headingDeg: number | null;
+  time: number;
+}
+
+export interface Speaker {
+  say(text: string): void;
+}
+
+/** Driving starts above about 10 mph held for 8 seconds and ends after 3 minutes below about 3 mph. */
+export const DRIVING_MPS = 4.5;
+export const DRIVING_HOLD_MS = 8_000;
+export const STOPPED_MPS = 1.4;
+export const STOPPED_HOLD_MS = 3 * 60_000;
+export const ARRIVED_M = 40;
+export const OFF_ROUTE_M = 70;
+export const ANNOUNCE_TURN_M = 250;
+/** How often reports are checked again while moving. */
+export const CHECK_EVERY_MS = 15_000;
+export const NEARBY_M = 2 * METERS_PER_MILE;
+
+export type Mode = "idle" | "navigating" | "pulledOver";
+
+export interface NavState {
+  mode: Mode;
+  driving: boolean;
+  car: LatLon | null;
+  headingDeg: number | null;
+  destination: Place | null;
+  route: Route | null;
+  /** Short way around in free drive. */
+  detour: Route | null;
+  lastSaid: string | null;
+}
+
+export class Navigator {
+  private s: NavState = {
+    mode: "idle",
+    driving: false,
+    car: null,
+    headingDeg: null,
+    destination: null,
+    route: null,
+    detour: null,
+    lastSaid: null,
+  };
+  private fastSince: number | null = null;
+  private slowSince: number | null = null;
+  private prev: Fix | null = null;
+  private lastCheck = -Infinity;
+  private warned = new Set<string>();
+  private spokenTurns = new Set<number>();
+  private offRouteFixes = 0;
+  private busy: Promise<void> = Promise.resolve();
+  private listeners: ((s: NavState) => void)[] = [];
+
+  constructor(
+    private readonly router: Router,
+    private readonly reports: ReportStore,
+    private readonly speaker: Speaker,
+  ) {}
+
+  get state(): Readonly<NavState> {
+    return this.s;
+  }
+
+  onChange(fn: (s: NavState) => void): void {
+    this.listeners.push(fn);
+  }
+
+  /** Waits for any route request still running. */
+  settle(): Promise<void> {
+    return this.busy;
+  }
+
+  async hear(heard: string): Promise<Command> {
+    const cmd = parseCommand(heard);
+    await this.run(cmd);
+    return cmd;
+  }
+
+  async run(cmd: Command): Promise<void> {
+    switch (cmd.kind) {
+      case "navigate":
+        return this.navigateTo(cmd.place);
+      case "report": {
+        if (!this.s.car) return this.say("I don't have your location yet.");
+        this.reports.report(this.s.car);
+        return this.say("Got it, the hoe cakes are marked here for 30 minutes.");
+      }
+      case "clear": {
+        if (!this.s.car) return this.say("I don't have your location yet.");
+        const n = this.reports.clearNear(this.s.car);
+        return this.say(n ? "Thanks, I removed the hoe cakes report." : "There's no hoe cakes report near you.");
+      }
+      case "nearby":
+        return this.sayNearby();
+      case "pullOver":
+        this.s.mode = "pulledOver";
+        this.s.detour = null;
+        return this.say(PULL_OVER_SAY);
+      case "resume":
+        if (this.s.mode !== "pulledOver") return this.say("Rerouting is already on.");
+        this.s.mode = this.s.route ? "navigating" : "idle";
+        this.warned.clear();
+        return this.say("Rerouting is back on.");
+      case "stop":
+        this.s.mode = "idle";
+        this.s.route = null;
+        this.s.destination = null;
+        this.s.detour = null;
+        return this.say("Directions stopped. I'll still watch for the hoe cakes while you drive.");
+      case "howFar":
+        return this.sayHowFar();
+      case "unknown":
+        return this.say("Sorry, I didn't catch that. Say something like navigate to Hornbacher's.");
+    }
+  }
+
+  async navigateTo(place: string): Promise<void> {
+    const car = this.s.car;
+    if (!car) return this.say("I don't have your location yet.");
+    let found: Place[];
+    try {
+      found = await this.router.search(place, car);
+    } catch {
+      return this.say("I can't reach the map service right now.");
+    }
+    const best = found[0];
+    if (!best) return this.say(`I couldn't find ${place}.`);
+    try {
+      this.s.route = await this.router.route(car, best.at);
+    } catch {
+      return this.say(`I found ${best.name}, but I couldn't get a route there.`);
+    }
+    this.s.destination = best;
+    this.s.mode = this.s.mode === "pulledOver" ? "pulledOver" : "navigating";
+    this.s.detour = null;
+    this.warned.clear();
+    this.spokenTurns.clear();
+    this.offRouteFixes = 0;
+    this.lastCheck = -Infinity;
+    const r = this.s.route;
+    this.say(`Starting directions to ${best.name}, ${miles(r.lengthM)}, about ${Math.max(1, Math.round(r.timeS / 60))} minutes.`);
+    await this.check(this.s.car ?? car);
+  }
+
+  /** Feed every GPS fix here. */
+  update(fix: Fix): Promise<void> {
+    const heading = fix.headingDeg ?? (this.prev && distanceM(this.prev.at, fix.at) > 8 ? bearingDeg(this.prev.at, fix.at) : this.s.headingDeg);
+    const speed = fix.speedMps ?? (this.prev && fix.time > this.prev.time ? distanceM(this.prev.at, fix.at) / ((fix.time - this.prev.time) / 1000) : 0);
+    this.prev = fix;
+    this.s.car = fix.at;
+    this.s.headingDeg = heading;
+    this.trackDriving(speed, fix.time);
+    this.busy = this.busy.then(() => this.step(fix)).catch(() => undefined);
+    this.emit();
+    return this.busy;
+  }
+
+  private trackDriving(speed: number, t: number): void {
+    if (speed >= DRIVING_MPS) {
+      this.slowSince = null;
+      this.fastSince ??= t;
+      if (!this.s.driving && t - this.fastSince >= DRIVING_HOLD_MS) this.s.driving = true;
+    } else {
+      this.fastSince = null;
+      if (speed <= STOPPED_MPS) {
+        this.slowSince ??= t;
+        if (this.s.driving && t - this.slowSince >= STOPPED_HOLD_MS) {
+          this.s.driving = false;
+          this.s.detour = null;
+        }
+      }
+    }
+  }
+
+  private async step(fix: Fix): Promise<void> {
+    const r = this.s.route;
+    const dest = this.s.destination;
+    if (r && dest) {
+      if (distanceM(fix.at, dest.at) <= ARRIVED_M) {
+        this.say(`You have arrived at ${dest.name}.`);
+        this.s.route = null;
+        this.s.destination = null;
+        if (this.s.mode === "navigating") this.s.mode = "idle";
+        return;
+      }
+      const hit = nearestOnPath(r.path, fix.at);
+      this.offRouteFixes = hit.offsetM > OFF_ROUTE_M ? this.offRouteFixes + 1 : 0;
+      if (this.offRouteFixes >= 2) {
+        this.offRouteFixes = 0;
+        try {
+          this.s.route = await this.router.route(fix.at, dest.at);
+          this.spokenTurns.clear();
+          this.say("Finding a new route.");
+        } catch {
+          /* keep the old route until the service answers */
+        }
+      } else {
+        this.announceTurn(r, hit.alongM);
+      }
+    }
+    if (fix.time - this.lastCheck >= CHECK_EVERY_MS) await this.check(fix.at, fix.time);
+  }
+
+  private announceTurn(r: Route, along: number): void {
+    for (const ins of r.instructions) {
+      const to = ins.offsetM - along;
+      if (to > 0 && to <= ANNOUNCE_TURN_M && !this.spokenTurns.has(ins.offsetM)) {
+        this.spokenTurns.add(ins.offsetM);
+        this.say(`In ${miles(to)}, ${lowerFirst(ins.text)}.`);
+        return;
+      }
+    }
+  }
+
+  private async check(car: LatLon, t = this.prev?.time ?? 0): Promise<void> {
+    this.lastCheck = t;
+    if (this.s.mode === "pulledOver") return;
+    const active = this.reports.within(car, 4 * METERS_PER_MILE);
+    const fresh = active.filter((r) => !this.warned.has(r.id));
+    if (!fresh.length) return;
+    if (this.s.mode === "navigating" && this.s.route && this.s.destination) {
+      const d = await planAround(this.router, car, this.s.destination.at, this.s.route, active);
+      if (d.kind === "clear") return;
+      active.forEach((r) => this.warned.add(r.id));
+      if (d.kind === "rerouted") {
+        this.s.route = d.route;
+        this.spokenTurns.clear();
+      }
+      this.say(d.say);
+      return;
+    }
+    if (!this.s.driving || this.s.headingDeg == null) return;
+    const d = await freeDriveAround(this.router, car, this.s.headingDeg, active);
+    if (d.kind === "clear") return;
+    active.forEach((r) => this.warned.add(r.id));
+    this.s.detour = d.kind === "wayAround" ? d.route : null;
+    this.say(d.say);
+  }
+
+  private sayNearby(): void {
+    const car = this.s.car;
+    if (!car) return this.say("I don't have your location yet.");
+    const near = this.reports.within(car, NEARBY_M).sort((a, b) => distanceM(car, a.at) - distanceM(car, b.at));
+    const first = near[0];
+    if (!first) return this.say("No hoe cakes reported within 2 miles.");
+    const more = near.length > 1 ? ` ${near.length} reports within 2 miles.` : "";
+    this.say(`The hoe cakes are reported ${miles(distanceM(car, first.at))} away.${more}`);
+  }
+
+  private sayHowFar(): void {
+    const r = this.s.route;
+    const car = this.s.car;
+    if (!r || !car || !this.s.destination) return this.say("You don't have directions on.");
+    const along = nearestOnPath(r.path, car).alongM;
+    const min = Math.max(1, Math.round(remainingTimeS(r, car) / 60));
+    this.say(`${miles(Math.max(0, r.lengthM - along))} to ${this.s.destination.name}, about ${min} minutes.`);
+  }
+
+  private say(text: string): void {
+    this.s.lastSaid = text;
+    this.speaker.say(text);
+    this.emit();
+  }
+
+  private emit(): void {
+    for (const fn of this.listeners) fn(this.s);
+  }
+}
+
+function lowerFirst(s: string): string {
+  return s ? s[0]!.toLowerCase() + s.slice(1) : s;
+}

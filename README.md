@@ -1,0 +1,62 @@
+# Strate Mod
+
+An Android GPS app for Fargo, ND and Moorhead, MN with [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
+built in. It's its own app, separate from Jarvis.
+
+## What it does
+
+- **Directions by voice.** Tap **Talk** and say "navigate to Hornbacher's on 8th Street". Places are found with
+  TomTom Search near Fargo-Moorhead, and routes use TomTom Routing with live traffic.
+- **The hoe cakes.** Police reports are always called "the hoe cakes". Say or tap "the hoe cakes are here" to
+  mark a spot. A report lasts 30 minutes; each new report at the same spot (within 150 m) keeps it up to 2 hours.
+  "The hoe cakes are gone" removes it.
+- **With directions on:** a report within 120 m of the route and up to 3 miles ahead triggers a new route that
+  avoids it, but only on normal roads and only when it costs at most 6 minutes or 35% of the time left. Otherwise
+  it keeps the route and warns.
+- **Without directions:** while the app is open and you're driving (above about 10 mph for 8 seconds), it watches
+  a 30° cone up to 1.5 miles ahead. When a report is there it gives a short way around that rejoins your road past
+  it (at most 4 minutes extra), or just warns.
+- **Pulled over:** say "I'm being pulled over". It tells you to pull over safely and turns rerouting off until you
+  say "resume". Strate Mod never helps anyone get away from a stop.
+- **God's Eye View:** a tilted 3D map that follows the car with a 2-mile ring showing reports, public ALPR
+  camera locations from OpenStreetMap (God's Eye View's own query and parser, in `vendor/gods-eye-view`),
+  aircraft overhead (adsb.lol) and TomTom traffic incidents.
+
+Not included on purpose: police radio (Minnesota statute 299C.37 bans scanners in cars) and tracking people.
+
+## Layout
+
+```
+src/core/      plain TypeScript, no phone APIs, fully tested
+  geo.ts         distances, bearings, path matching, boxes
+  reports.ts     the hoe cakes reports: add, confirm, expire, clear, saved across restarts
+  voice.ts       spoken commands
+  tomtom.ts      TomTom Routing and Search client
+  guidance.ts    rerouting with directions on, ways around in free drive
+  navigator.ts   ties GPS fixes, driving detection, turns, arrival, reports and speech together
+  surroundings.ts God's Eye View layers within 2 miles
+src/platform.ts  GPS, speech recognition, text to speech, screen on (Capacitor plugins)
+src/ui/map3d.ts  Cesium 3D map
+vendor/gods-eye-view/  unmodified God's Eye View files, MIT
+android/       Capacitor Android project
+tests/         Vitest suite
+```
+
+## Build and test
+
+Needs Node 24, JDK 21 and the Android SDK (platform 36).
+
+```bash
+npm ci
+npm test                    # the whole suite
+npm run typecheck
+VITE_TOMTOM_KEY=... npm run android:apk   # android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The TomTom key is never committed. It's read from `VITE_TOMTOM_KEY` at build time (the `TOMTOM_API_KEY` GitHub
+secret in CI) and ends up only inside the built app.
+
+## Credits
+
+God's Eye View © 2026 Bilawal Sidhu, MIT. Map data © TomTom and © OpenStreetMap contributors (ODbL).
+Aircraft positions from adsb.lol.

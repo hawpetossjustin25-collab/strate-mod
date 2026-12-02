@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Strate Mod</string>
+    <string name="title_activity_main">Strate Mod</string>
+    <string name="package_name">com.hawpetoss.stratemod</string>
+    <string name="custom_url_scheme">com.hawpetoss.stratemod</string>
+</resources>

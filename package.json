@@ -1,0 +1,37 @@
+{
+  "name": "strate-mod",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Strate Mod: GPS navigation for Fargo-Moorhead with God's Eye View, voice destinations and the hoe cakes reports",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "happy-dom": "^20.14.6",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-static-copy": "^3.4.0",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/geolocation": "^8.2.6",
+    "@capacitor/preferences": "^8.0.1",
+    "cesium": "^1.148.0"
+  }
+}
