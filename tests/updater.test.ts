@@ -66,7 +66,7 @@ describe("updater", () => {
     t += 1;
     await u.check();
     expect(calls).toEqual(["fetch", "download 0.2.1 true true", "next bundle-0.2.1", "fetch"]); // already downloaded
-    expect(updateText(u.state)).toBe("Update 0.2.1 is downloaded. It starts the next time you open Strate Mod.");
+    expect(updateText(u.state)).toBe("Update 0.2.1 is downloaded. It starts the next time you open Lil Puppa.");
   });
 
   it("shows the Install button for a new Android part, and keeps it when a later check fails", async () => {

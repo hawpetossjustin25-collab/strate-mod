@@ -70,6 +70,63 @@ export class TicketmasterSource implements EventSource {
   }
 }
 
+/** SeatGeek's events API (platform.seatgeek.com): concerts, games and shows, with a free client_id. */
+export class SeatGeekSource implements EventSource {
+  readonly name = "SeatGeek";
+  constructor(
+    private readonly clientId: string,
+    private readonly fetchFn: Fetch,
+    private readonly near: LatLon = FARGO_MOORHEAD,
+  ) {}
+
+  async fetch(from: number, to: number): Promise<TownEvent[]> {
+    const q = new URLSearchParams({
+      client_id: this.clientId,
+      lat: String(this.near.lat),
+      lon: String(this.near.lon),
+      range: `${RADIUS_MILES}mi`,
+      "datetime_utc.gte": isoSeconds(from).replace(/Z$/, ""),
+      "datetime_utc.lte": isoSeconds(to).replace(/Z$/, ""),
+      per_page: "50",
+      sort: "datetime_utc.asc",
+    });
+    const res = await this.fetchFn(`https://api.seatgeek.com/2/events?${q}`);
+    if (!res.ok) throw new Error(`SeatGeek answered ${res.status}`);
+    const body = (await res.json()) as SeatGeekBody;
+    return (body.events ?? []).flatMap((e): TownEvent[] => {
+      const when = e.datetime_utc ? Date.parse(`${e.datetime_utc}Z`) : NaN;
+      const name = (e.short_title || e.title)?.trim();
+      if (!name || !Number.isFinite(when) || e.datetime_tbd || e.time_tbd) return [];
+      const lat = Number(e.venue?.location?.lat);
+      const lon = Number(e.venue?.location?.lon);
+      return [{
+        id: `sg:${e.id}`,
+        name,
+        start: when,
+        end: null,
+        venue: e.venue?.name?.trim() ?? null,
+        at: Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? { lat, lon } : null,
+        kind: e.type === "concert" ? "Music" : e.taxonomies?.some((t) => t.name === "sports") ? "Sports" : "Event",
+        source: this.name,
+      }];
+    });
+  }
+}
+
+interface SeatGeekBody {
+  events?: {
+    id: number;
+    title?: string;
+    short_title?: string;
+    datetime_utc?: string;
+    datetime_tbd?: boolean;
+    time_tbd?: boolean;
+    type?: string;
+    taxonomies?: { name?: string }[];
+    venue?: { name?: string; location?: { lat?: number; lon?: number } };
+  }[];
+}
+
 interface TicketmasterBody {
   _embedded?: {
     events?: {

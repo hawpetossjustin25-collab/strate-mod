@@ -8,7 +8,7 @@ import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/sur
 import { TomTomRouter } from "./core/tomtom";
 import { Updater, updateText } from "./core/updater";
 import { Assistant } from "./core/assistant";
-import { DowntownFargoSource, TicketmasterSource, TownEvents, type EventSource } from "./core/events";
+import { DowntownFargoSource, SeatGeekSource, TicketmasterSource, TownEvents, type EventSource } from "./core/events";
 import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
@@ -32,6 +32,7 @@ import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
 const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | undefined) ?? "";
+const SEATGEEK_CLIENT_ID = (import.meta.env.VITE_SEATGEEK_CLIENT_ID as string | undefined) ?? "";
 const TICK_EVERY_MS = 60_000;
 const ROUND_EVERY_MS = 5_000;
 const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) };
@@ -254,6 +255,7 @@ function start(router: TomTomRouter): void {
   const planner = new Planner(router, kv, phoneCalendar());
   const phone = new PhoneHelper(router, phonePort());
   const sources: EventSource[] = [new DowntownFargoSource(feedFetch)];
+  if (SEATGEEK_CLIENT_ID) sources.unshift(new SeatGeekSource(SEATGEEK_CLIENT_ID, feedFetch));
   if (TICKETMASTER_KEY) sources.unshift(new TicketmasterSource(TICKETMASTER_KEY, feedFetch));
   const events = new TownEvents(sources);
   const assistant = new Assistant(planner, phone, events);

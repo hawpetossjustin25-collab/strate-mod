@@ -1,4 +1,4 @@
-import { DowntownFargoSource, parseDowntownFargo, parseStamp, TicketmasterSource, TownEvents, windowFor, type EventSource, type TownEvent } from "../src/core/events";
+import { DowntownFargoSource, parseDowntownFargo, parseStamp, SeatGeekSource, TicketmasterSource, TownEvents, windowFor, type EventSource, type TownEvent } from "../src/core/events";
 
 const NOW = new Date(2026, 11, 2, 10, 0).getTime(); // a Wednesday
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
@@ -39,6 +39,39 @@ describe("Downtown Fargo", () => {
     const found = await src.fetch(...windowFor("tonight", NOW));
     expect(found.map((e) => e.name)).toEqual(["2026 Window Wonderland", "Chicken Pot Pie Perfection | Gluten Free!"]);
     expect(urls).toEqual(["https://downtownfargo.com/events/", "https://downtownfargo.com/events/?Page=2"]);
+  });
+});
+
+describe("SeatGeek", () => {
+  it("asks for events near Fargo-Moorhead in UTC and reads venues", async () => {
+    let asked = "";
+    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+    const src = new SeatGeekSource("CID", async (u) => {
+      asked = u;
+      return json({
+        events: [
+          { id: 1, title: "Lindsey Stirling with ARKIA", short_title: "Lindsey Stirling", datetime_utc: utc(at(2, 19)), type: "concert",
+            venue: { name: "Scheels Arena", location: { lat: 46.8355, lon: -96.8755 } } },
+          { id: 2, title: "Time TBD", datetime_utc: utc(at(2, 3)), time_tbd: true, venue: { name: "FARGODOME" } },
+          { id: 3, title: "UC Davis Aggies at North Dakota State Bison", datetime_utc: utc(at(2, 20)), type: "ncaa_basketball", taxonomies: [{ name: "sports" }],
+            venue: { name: "Scheels Center" } },
+        ],
+      });
+    });
+    const found = await src.fetch(...windowFor("today", NOW));
+    expect(asked).toContain("client_id=CID");
+    expect(asked).toContain("lat=46.8772&lon=-96.7898&range=20mi");
+    expect(asked).toContain(`datetime_utc.gte=${encodeURIComponent(utc(windowFor("today", NOW)[0]))}`);
+    expect(found.map((e) => [e.name, e.venue, e.start, e.kind])).toEqual([
+      ["Lindsey Stirling", "Scheels Arena", at(2, 19), "Music"],
+      ["UC Davis Aggies at North Dakota State Bison", "Scheels Center", at(2, 20), "Sports"],
+    ]);
+    expect(found[0]!.at).toEqual({ lat: 46.8355, lon: -96.8755 });
+    expect(found[1]!.at).toBeNull();
+  });
+
+  it("fails clearly on a bad client id", async () => {
+    await expect(new SeatGeekSource("BAD", async () => json({}, 403)).fetch(0, 1)).rejects.toThrow("403");
   });
 });
 

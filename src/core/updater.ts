@@ -137,7 +137,7 @@ export class Updater {
 export function updateText(s: UpdateState): string {
   switch (s.kind) {
     case "ready":
-      return `Update ${s.version} is downloaded. It starts the next time you open Strate Mod.`;
+      return `Update ${s.version} is downloaded. It starts the next time you open Lil Puppa.`;
     case "install":
       return `Update ${s.version} needs one tap to install.`;
     case "error":
