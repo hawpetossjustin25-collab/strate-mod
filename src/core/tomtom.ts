@@ -18,6 +18,8 @@ export interface Place {
   name: string;
   address: string;
   at: LatLon;
+  /** False for a bare street address or area; a named business or landmark otherwise. */
+  poi?: boolean;
 }
 
 export interface Router {
@@ -102,6 +104,7 @@ export class TomTomRouter implements Router {
         name: r.poi?.name ?? r.address?.freeformAddress ?? text,
         address: r.address?.freeformAddress ?? "",
         at: { lat: r.position!.lat, lon: r.position!.lon },
+        poi: !!r.poi?.name,
       }));
   }
 }

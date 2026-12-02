@@ -2,7 +2,8 @@ import { bearingDeg, distanceM, METERS_PER_MILE, miles, nearestOnPath, type LatL
 import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./guidance";
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
-import { parseCommand, type Command } from "./voice";
+import { isSavedPlaceWord, plausible, rankPlaces, resolvePlace } from "./places";
+import { bestCommand, parseCommand, type Command } from "./voice";
 
 export interface Fix {
   at: LatLon;
@@ -106,10 +107,17 @@ export class Navigator {
     return cmd;
   }
 
+  /** Runs the best of the phone's guesses at what was said. */
+  async hearAny(alternatives: readonly string[]): Promise<Command> {
+    const cmd = bestCommand(alternatives);
+    await this.run(cmd);
+    return cmd;
+  }
+
   async run(cmd: Command): Promise<void> {
     switch (cmd.kind) {
       case "navigate":
-        return this.navigateTo(cmd.place);
+        return this.navigateTo(cmd.place, cmd.guessed === true);
       case "report": {
         if (!this.s.car) return this.say("I don't have your location yet.");
         this.reports.report(this.s.car);
@@ -143,21 +151,37 @@ export class Navigator {
         if (!this.selfTest) return this.say("The self test isn't ready yet.");
         return this.say(await this.selfTest());
       case "unknown":
-        return this.say("Sorry, I didn't catch that. Say something like navigate to Hornbacher's.");
+        return this.say(
+          cmd.heard.trim()
+            ? `Sorry, I heard "${cmd.heard.trim()}" but didn't understand it. Say where to go, like take me to Hornbacher's.`
+            : "Sorry, I didn't catch that. Say where to go, like take me to Hornbacher's.",
+        );
     }
   }
 
-  async navigateTo(place: string): Promise<void> {
+  async navigateTo(place: string, guessed = false): Promise<void> {
     const car = this.s.car;
-    if (!car) return this.say("I don't have your location yet.");
+    if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
+    if (isSavedPlaceWord(place)) {
+      return this.say(`I don't have ${place.replace(/^my /, "")} saved. Say the address, like take me to 1104 2nd Ave S, Moorhead.`);
+    }
+    const q = resolvePlace(place);
     let found: Place[];
     try {
-      found = await this.router.search(place, car);
+      found = await this.router.search(q.query, car);
+      if (!found.length && q.query.toLowerCase() !== place.toLowerCase()) found = await this.router.search(place, car);
     } catch {
-      return this.say("I can't reach the map service right now.");
+      return this.say("I can't reach the map service right now. Try again in a minute.");
     }
-    const best = found[0];
-    if (!best) return this.say(`I couldn't find ${place}.`);
+    const isPoi = (p: Place) => p.poi !== false;
+    const best = rankPlaces(found.filter((p) => plausible(p, q, isPoi)), q, car, isPoi)[0];
+    if (!best) {
+      return this.say(
+        guessed
+          ? `Sorry, I heard "${place}" but couldn't find a place by that name. Say where to go, like take me to Hornbacher's.`
+          : `I couldn't find ${place} around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.`,
+      );
+    }
     try {
       this.s.route = await this.router.route(car, best.at);
     } catch {

@@ -1,3 +1,6 @@
+import { confirmStarted } from "./platform";
+confirmStarted();
+
 import { buildChecks, buildRepairs, type Probes } from "./core/checks";
 import { DarkRsi } from "./core/darkrsi";
 import { distanceM } from "./core/geo";
@@ -6,7 +9,8 @@ import { ReportStore } from "./core/reports";
 import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
 import { TomTomRouter } from "./core/tomtom";
-import { feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, watchGps } from "./platform";
+import { Updater, updateText } from "./core/updater";
+import { feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, phoneUpdates, watchGps } from "./platform";
 import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
@@ -26,10 +30,33 @@ setUpRadio();
 const store = new ReportStore(localReportStorage("strate-mod.reports"));
 const map = new GodsEyeMap($("map"), KEY);
 
+setUpUpdates();
+
 if (!KEY) {
   status.textContent = "This build has no TomTom key, so directions are off.";
 } else {
   start(new TomTomRouter(KEY));
+}
+
+function setUpUpdates(): void {
+  const port = phoneUpdates();
+  $("version").textContent = `Version ${__APP_VERSION__}`;
+  if (!port) return;
+  const updater = new Updater(port, __APP_VERSION__, kv);
+  const bar = $("update");
+  const text = $("update-text");
+  const install = $<HTMLAnchorElement>("update-install");
+  updater.onChange((s) => {
+    bar.hidden = s.kind !== "ready" && s.kind !== "install";
+    text.textContent = updateText(s);
+    install.hidden = s.kind !== "install";
+    if (s.kind === "install") install.href = s.url;
+  });
+  void updater.check();
+  setInterval(() => void updater.check(), 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void updater.check();
+  });
 }
 
 function setUpHealth(rsi: DarkRsi): void {
@@ -203,9 +230,9 @@ function start(router: TomTomRouter): void {
     talk.textContent = "Listening…";
     try {
       const heard = await listenOnce();
-      if (heard) {
-        sayBox.textContent = `“${heard}”`;
-        await nav.hear(heard);
+      if (heard.length) {
+        sayBox.textContent = `“${heard[0]}”`;
+        await nav.hearAny(heard);
       } else {
         sayBox.textContent = "I didn't hear anything.";
       }

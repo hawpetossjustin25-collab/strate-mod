@@ -2,7 +2,7 @@
 :root { color-scheme: dark; font-family: system-ui, sans-serif; }
 html, body { margin: 0; height: 100%; background: #0b0f14; color: #e8eef5; overflow: hidden; }
 #map { position: fixed; inset: 0; }
-#top { position: fixed; top: env(safe-area-inset-top); left: 8px; right: 8px; padding: 10px 12px; margin-top: 8px;
+#top { position: fixed; top: env(safe-area-inset-top); left: 8px; right: 8px; padding: 10px 110px 10px 12px; margin-top: 8px;
   background: rgba(11, 15, 20, 0.85); border-radius: 12px; }
 #status { font-size: 15px; opacity: 0.85; }
 #say { font-size: 18px; font-weight: 600; margin-top: 4px; min-height: 1.2em; }
@@ -39,3 +39,8 @@ html, body { margin: 0; height: 100%; background: #0b0f14; color: #e8eef5; overf
 #health-panel li.repaired { color: #e3b341; }
 #health-panel .row { display: flex; gap: 8px; margin-top: 10px; }
 #health-panel button { flex: 1; border: 0; border-radius: 8px; background: #1d2633; color: inherit; padding: 10px; font-size: 14px; }
+#version { opacity: 0.6; font-size: 12px; margin: 10px 0 0; }
+#update { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 200px); z-index: 11;
+  display: flex; gap: 10px; align-items: center; background: #1f6feb; color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+#update[hidden], #update a[hidden] { display: none; }
+#update a { margin-left: auto; background: #fff; color: #0b3d91; font-weight: 700; padding: 8px 14px; border-radius: 8px; text-decoration: none; }

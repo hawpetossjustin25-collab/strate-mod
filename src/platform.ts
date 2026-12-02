@@ -4,8 +4,10 @@ import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
+import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { Fix, Speaker } from "./core/navigator";
 import type { ReportStorage } from "./core/reports";
+import { MANIFEST_URL, type UpdatePort } from "./core/updater";
 
 const native = Capacitor.isNativePlatform();
 
@@ -56,6 +58,26 @@ export const feedFetch = async (url: string, init?: RequestInit): Promise<Respon
 };
 
 /** Speaks one line at a time; `duck` wraps each line so music can turn down while it plays. */
+/** Tells the updater this version started, so it doesn't roll back to the last one. Call before anything else. */
+export function confirmStarted(): void {
+  if (native) void CapacitorUpdater.notifyAppReady();
+}
+
+/** Updates only exist in the Android app; the browser preview always runs the newest code. */
+export function phoneUpdates(): UpdatePort | null {
+  if (!native) return null;
+  return {
+    fetchManifest: async () => {
+      const res = await feedFetch(`${MANIFEST_URL}?t=${Date.now()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.text();
+    },
+    nativeVersion: async () => (await CapacitorUpdater.getBuiltinVersion()).version,
+    download: async (url, version, sha256) => (await CapacitorUpdater.download({ url, version, checksum: sha256 })).id,
+    next: async (id) => void (await CapacitorUpdater.next({ id })),
+  };
+}
+
 export class PhoneSpeaker implements Speaker {
   private queue: Promise<void> = Promise.resolve();
   /** The last speaking error, cleared by the next line that is spoken. */
@@ -94,30 +116,38 @@ async function speakNow(text: string): Promise<void> {
 }
 
 /** Listens once and returns what was said, or null. */
-export async function listenOnce(): Promise<string | null> {
+/** Listens once; resolves to the phone's guesses at what was said, best first (empty when nothing was heard). */
+export async function listenOnce(): Promise<string[]> {
   if (native) {
     const { available } = await SpeechRecognition.available();
-    if (!available) return null;
+    if (!available) return [];
     const perm = await SpeechRecognition.requestPermissions();
-    if (perm.speechRecognition !== "granted") return null;
-    const res = await SpeechRecognition.start({ language: "en-US", maxResults: 1, partialResults: false, popup: false });
-    return res.matches?.[0] ?? null;
+    if (perm.speechRecognition !== "granted") return [];
+    const res = await SpeechRecognition.start({ language: "en-US", maxResults: 5, partialResults: false, popup: false });
+    return (res.matches ?? []).filter((m) => m.trim());
   }
   const Ctor = (window as unknown as { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition })
     .SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => BrowserRecognition }).webkitSpeechRecognition;
-  if (!Ctor) return null;
+  if (!Ctor) return [];
   return new Promise((resolve) => {
     const r = new Ctor();
     r.lang = "en-US";
-    r.onresult = (e) => resolve(e.results[0]?.[0]?.transcript ?? null);
-    r.onerror = () => resolve(null);
-    r.onend = () => resolve(null);
+    r.maxAlternatives = 5;
+    r.onresult = (e) => {
+      const first = e.results[0];
+      const alts: string[] = [];
+      for (let i = 0; first && i < first.length; i++) alts.push(first[i]!.transcript);
+      resolve(alts.filter((a) => a.trim()));
+    };
+    r.onerror = () => resolve([]);
+    r.onend = () => resolve([]);
     r.start();
   });
 }
 
 interface BrowserRecognition {
   lang: string;
+  maxAlternatives: number;
   onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
   onerror: () => void;
   onend: () => void;
