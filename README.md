@@ -3,6 +3,13 @@
 An Android GPS app for Fargo, ND and Moorhead, MN with [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
 built in. It's its own app, separate from Jarvis.
 
+## Install on your phone
+
+Open this link on the Android phone: **https://github.com/hawpetossjustin25-collab/strate-mod/releases/latest/download/strate-mod.apk**
+
+Android asks once to allow installs from the app you opened the link in (Messenger or Chrome), then **Install**.
+Each new release installs over the old one with the same link.
+
 ## What it does
 
 - **Directions by voice.** Tap **Talk** and say "navigate to Hornbacher's on 8th Street". Places are found with
@@ -64,3 +71,10 @@ secret in CI) and ends up only inside the built app.
 
 God's Eye View © 2026 Bilawal Sidhu, MIT. Map data © TomTom and © OpenStreetMap contributors (ODbL).
 Aircraft positions from adsb.lol.
+
+## Release builds
+
+The release APK is signed with a keystore that stays out of git. Point the build at it with `STRATE_KEYSTORE`
+(path), `STRATE_KEYSTORE_PASSWORD` and optionally `STRATE_KEY_ALIAS` (default `stratemod`), then run
+`./gradlew assembleRelease` in `android/`. Every release must use the same keystore, or Android refuses to update
+the installed app.
