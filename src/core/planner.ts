@@ -291,7 +291,7 @@ export type Parsed = { ok: true; title: string; start: number; place: string | n
 const LEAD =
   /^(?:(?:please |can you |could you )?(?:remind me (?:to |about |of |that )?(?:i have )?|set (?:a |an )?(?:reminder|appointment) (?:for |to |about )?|add (?:an? )?(?:appointment|reminder)?(?: for| to| about)? ?|make (?:an? )?(?:appointment|reminder) (?:for |to )?|schedule (?:an? |my )?|book (?:an? |my )?|put (?:an? |my )?|i have (?:an? |my )?|i've got (?:an? )?|i got (?:an? )?))+/;
 const TAIL = /\s*(?:to|on|in) (?:my |the )?(?:calendar|planner|appointments?(?: folder)?|schedule)\b/g;
-const PLACE = /(?:^| )(?:at|@|over at|down at|out at) (?!\d|noon|midnight|night|half|quarter)(.+)$/;
+const PLACE = /(?:^| )(?:at|@|over at|down at|out at) (?!(?:noon|midnight|night|half|quarter)\b)(?!\d{1,2}(?::\d{2})?(?: ?[ap]\.? ?m\.?| o'?clock)?(?:$| (?:at|on|for)\b))(.+)$/;
 const GO_TO = /^(?:go|drive|head|stop|swing|run|get) (?:to|by|over to) (.+)$/;
 
 /** Splits "dentist tomorrow at 3 at Sanford" into the title, the time and the place. */

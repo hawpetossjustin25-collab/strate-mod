@@ -28,6 +28,8 @@ describe("parseAppointment", () => {
   });
 
   it("asks for a time when there isn't one", () => {
+    expect(parseAppointment("dentist tomorrow at 3 at 1104 2nd ave s", START)).toMatchObject({ ok: true, title: "dentist", place: "1104 2nd ave s" });
+    expect(parseAppointment("dentist tomorrow at 23 broadway at 3 pm", START)).toMatchObject({ ok: true, title: "dentist", place: "23 broadway" });
     expect(parseAppointment("remind me dentist at Sanford", START)).toMatchObject({ ok: false, say: expect.stringContaining("What time") });
   });
 });
