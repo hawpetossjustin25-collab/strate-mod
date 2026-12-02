@@ -403,11 +403,12 @@ export class LongMemory {
   apply(got: Learned, at = this.now(), conv: readonly Line[] = []): void {
     const said = words(conv.filter((l) => l.role === "user").map((l) => l.text).join(" "));
     const told = conv.filter((l) => l.role === "user" && parseMemoryRequest(l.text)?.kind === "remember").map((l) => words(l.text));
-    const summary = clean(typeof got.summary === "string" ? got.summary : "");
-    if (summary) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
-    // Forgotten while (or after) this conversation happened: it isn't learned back from it.
+    // Forgotten while (or after) this conversation happened: it isn't learned back from it, not even in the summary.
     const started = conv[0]?.at ?? -Infinity;
     const gone = this.forgotten.filter((f) => f.at >= started).map((f) => words(f.text));
+    const summary = clean(typeof got.summary === "string" ? got.summary : "");
+    const sw = words(summary);
+    if (summary && !gone.some((g) => covers(sw, g))) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
     const kept = new Set<number>();
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;

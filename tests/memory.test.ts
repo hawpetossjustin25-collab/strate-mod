@@ -226,6 +226,17 @@ describe("LongMemory", () => {
     expect(m.all().map((x) => x.text)).toEqual(["Your wife is Sarah"]);
   });
 
+  it("a summary that repeats a fact forgotten in that conversation isn't kept", async () => {
+    const m = new LongMemory(new Kv(), async () => ({ summary: "The driver said their dog is called Max.", memories: [] }));
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    c.command("remember that my dog is called Max");
+    await c.ask("my dog is called Max");
+    c.command("forget that my dog is called Max");
+    c.forget();
+    await m.learnPending();
+    expect(m.prompt("dog")).not.toMatch(/Max/);
+  });
+
   it("a fact forgotten before a conversation can be learned again from it", async () => {
     let t = 500;
     const m = new LongMemory(new Kv(), async () => ({ summary: "", memories: [{ replaces: 0, text: "Your dog is called Max", kind: "fact", importance: 3 }] }), () => t);
