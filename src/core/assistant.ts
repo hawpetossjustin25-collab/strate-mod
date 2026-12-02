@@ -46,7 +46,8 @@ export class Assistant {
       if (i != null) return { say: await this.phone.callPick(i) };
       if (this.phone.matchesChoice(loose)) return { say: await this.phone.call(loose, car) };
     }
-    if (this.pending?.kind === "afterCall" && (cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed))) {
+    // "I need a follow-up Friday at 3" answers "did you book anything?"; it isn't a place to go.
+    if (this.pending?.kind === "afterCall" && (cmd.kind === "unknown" || cmd.kind === "navigate")) {
       const heard = cmd.kind === "unknown" ? cmd.heard : cmd.place;
       if (parseWhen(heard, this.now())) return this.addAfterCall(heard, car);
     }
@@ -105,7 +106,7 @@ export class Assistant {
   /** Directions started and other places like it were read out: "the second one" now means that list. */
   offer(list: readonly Place[]): void {
     this.phone.offer(list);
-    this.lastList = "business";
+    if (list.length) this.lastList = "business";
   }
 
   /** A new text came in: what to say, and remember any appointment in it for a yes. */

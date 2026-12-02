@@ -90,12 +90,12 @@ export const isSavedPlaceWord = (place: string) => HOME.test(place.trim().toLowe
 /** Everyday ways of asking for a kind of place, mapped to one of TomTom's category names or synonyms. */
 export const KIND_WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(?:somewhere|some place|someplace|place) to eat$|^(?:food|something to eat|bite to eat)$/, "restaurant"],
-  [/^(?:somewhere|some place|place) to (?:get|buy) (?:gas|fuel)$|^(?:gas|fuel|gas station)$/, "gas station"],
-  [/^(?:somewhere|some place|place) to (?:get|grab) (?:a )?coffee$|^coffee(?: shop| place| house)?$/, "cafe"],
-  [/^(?:auto|car) (?:repair|mechanic|repair shop)$|^mechanic$|^(?:somewhere|some place|place) to (?:fix|repair) (?:my|the) car$|^(?:my )?oil changed?$|^oil change(?: place)?$/, "repair shop"],
-  [/^(?:somewhere|some place|place) to (?:stay|sleep)$|^motel$/, "hotel"],
-  [/^(?:somewhere|some place|place) to (?:get|grab) a drink$/, "bar"],
-  [/^(?:somewhere|some place|place) to (?:get|buy) groceries$/, "grocery store"],
+  [/^(?:somewhere|some place|someplace|place) to (?:get|buy) (?:gas|fuel)$|^(?:gas|fuel|gas station)$/, "gas station"],
+  [/^(?:somewhere|some place|someplace|place) to (?:get|grab) (?:a )?coffee$|^coffee(?: shop| place| house)?$/, "cafe"],
+  [/^(?:auto|car) (?:repair|mechanic|repair shop)$|^mechanic$|^(?:somewhere|some place|someplace|place) to (?:fix|repair) (?:my|the) car$|^(?:my )?oil changed?$|^oil change(?: place)?$/, "repair shop"],
+  [/^(?:somewhere|some place|someplace|place) to (?:stay|sleep)$|^motel$/, "hotel"],
+  [/^(?:somewhere|some place|someplace|place) to (?:get|grab) a drink$/, "bar"],
+  [/^(?:somewhere|some place|someplace|place) to (?:get|buy) grocer(?:y|ies)$|^grocer(?:y|ies)$/, "grocery store"],
 ];
 /** How many other places like it are read out after directions start. */
 export const MAX_OTHERS = 3;

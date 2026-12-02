@@ -62,6 +62,7 @@ class KindRouter implements Router {
   async search(q: string): Promise<Place[]> {
     this.searches.push(q);
     if (/hornbacher/i.test(q)) return [HORNBACHERS, { ...HORNBACHERS, address: "1 Other St, Fargo, ND", at: destination(CAR, 0, 4000) }];
+    if (/^123 main ave$/i.test(q)) return [{ name: "123 Main Ave", address: "123 Main Ave, Fargo, ND", at: destination(CAR, 0, 1500), poi: false }];
     if (/tire/i.test(q)) return [{ name: "Name-search Tire", address: "9 Far Rd, Fargo, ND", at: destination(CAR, 0, 9000), poi: true }];
     return [];
   }
@@ -105,7 +106,7 @@ describe("kinds of places", () => {
     ["somewhere to eat", "Restaurant"], ["restaurants", "Restaurant"], ["coffee", "Café"], ["coffee shop", "Café"], ["cafe", "Café"],
     ["café", "Café"], ["mechanic", "Repair Shop"], ["auto repair", "Repair Shop"], ["oil change", "Repair Shop"],
     ["somewhere to fix my car", "Repair Shop"], ["hotel", "Hotel"], ["somewhere to stay", "Hotel"], ["motel", "Hotel"],
-    ["bar", "Bar"], ["somewhere to get a drink", "Bar"], ["car wash", "Car Wash"], ["carwash", "Car Wash"], ["vet", "Veterinarian"],
+    ["somewhere to buy groceries", "Grocery Store"], ["someplace to get groceries", "Grocery Store"], ["bar", "Bar"], ["somewhere to get a drink", "Bar"], ["car wash", "Car Wash"], ["carwash", "Car Wash"], ["vet", "Veterinarian"],
     ["hospital", "Hospital"], ["clinic", "Hospital"], ["liquor store", "Wine & Spirits"], ["cheap hotel", "Hotel"],
   ])("'%s' is TomTom's %s", (said, cat) => {
     expect(matchCategory(said, CATS).map((c) => c.name)).toEqual([cat]);
@@ -186,6 +187,15 @@ describe("Talk: take me to a kind of place", () => {
     expect(t.nav.state.destination?.name).toBe("Far Grocery Store");
   });
 
+  it("a place that isn't a business replaces the list, so 'save that number' doesn't save the last business", async () => {
+    const t = setup();
+    await t.hear("take me to a tire shop");
+    expect(await t.hear("take me to 123 main ave")).toContain("Starting directions to 123 Main Ave");
+    expect(t.helper.found).toEqual([]);
+    await t.hear("save that number");
+    expect(t.phone.saved).toEqual([]);
+  });
+
   it("fetches TomTom's category list once", async () => {
     const t = setup();
     await t.hear("take me to a pharmacy");
@@ -204,6 +214,7 @@ describe("Talk: take me to a kind of place", () => {
     r.nearbyDown = true;
     expect(await t.hear("take me to a tire shop")).toContain("Starting directions to Name-search Tire");
     expect(await t.hear("take me to Hornbacher's")).toBe("Starting directions to Hornbacher's, 1.9 miles, about 7 minutes.");
+    expect(await t.hear("save that number")).toBe("Saved Hornbacher's to your Google contacts.");
   });
 
   it("'find a tire shop near me' reads the closest ones with their numbers", async () => {

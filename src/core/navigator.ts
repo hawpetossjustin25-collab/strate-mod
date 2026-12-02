@@ -243,16 +243,18 @@ export class Navigator {
 
   /** After directions start, reads out a few other places that do the same thing, for "the second one". */
   private async offerOthers(best: Place, pool: readonly Place[], car: LatLon): Promise<void> {
-    if (this.s.destination !== best || best.poi === false) return;
-    let list: Place[];
-    try {
-      list = await placesLike(this.router, best, pool, car);
-    } catch {
-      return;
+    if (this.s.destination !== best) return;
+    let list: Place[] = [];
+    if (best.poi !== false) {
+      try {
+        list = await placesLike(this.router, best, pool, car);
+      } catch {
+        // Directions already started; the earlier list is still replaced below so "save that number" means this place.
+      }
     }
-    if (!list.length || this.s.destination !== best) return;
-    this.suggest?.([best, ...list]);
-    this.say(sayOthers(list, car));
+    if (this.s.destination !== best) return;
+    this.suggest?.(best.poi === false ? [] : [best, ...list]);
+    if (list.length) this.say(sayOthers(list, car));
   }
 
   /** Starts directions to a place already found (a business, an event's venue, an appointment). */
