@@ -84,6 +84,13 @@ describe("LongMemory", () => {
     expect(m.all().map((x) => x.text)).toEqual(["Your wife's name is Sarah"]);
   });
 
+  it("doesn't forget a memory that only shares a place name with what was said", () => {
+    const m = new LongMemory(new Kv());
+    m.remember("You work at Sanford");
+    expect(m.forget("my dentist visit at Sanford")).toBeNull();
+    expect(m.forget("that I work at Sanford")?.text).toBe("You work at Sanford");
+  });
+
   it("erases everything only when asked twice, and can bring it back", () => {
     let t = 0;
     const m = new LongMemory(new Kv(), null, () => t);

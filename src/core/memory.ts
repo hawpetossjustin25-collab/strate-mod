@@ -252,14 +252,16 @@ export class LongMemory {
 
   /** Removes the memory that best matches what was said; null when nothing matches well enough. */
   forget(what: string): Memory | null {
+    // Scored by how much of what was said is in the memory, so one shared place name isn't enough.
     const w = words(what);
     let best: Memory | null = null;
     let score = 0;
     for (const m of this.memories) {
-      const s = overlap(words(m.text), w);
+      const mw = words(m.text);
+      const s = w.size ? [...w].filter((x) => mw.has(x)).length / w.size : 0;
       if (s > score) [best, score] = [m, s];
     }
-    if (!best || score < 0.5) return null;
+    if (!best || score < 0.6) return null;
     this.memories = this.memories.filter((m) => m !== best);
     this.save();
     return best;
