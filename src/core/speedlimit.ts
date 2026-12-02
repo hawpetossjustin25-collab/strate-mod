@@ -32,7 +32,7 @@ export class SpeedLimits {
   private pending: number | null = null;
   private lastAt: LatLon | null = null;
   private lastHeading: number | null = null;
-  private prev: LatLon | null = null;
+  private prev: Fix | null = null;
   private trail: LatLon[] = [];
   private asking = false;
   private enabled = true;
@@ -53,9 +53,11 @@ export class SpeedLimits {
 
   /** Feed every GPS fix; at most one lookup runs at a time. */
   async update(fix: Fix): Promise<void> {
-    const heading = fix.headingDeg ?? (this.prev && distanceM(this.prev, fix.at) > 8 ? bearingDeg(this.prev, fix.at) : this.lastHeading);
-    const speed = fix.speedMps ?? 0;
-    this.prev = fix.at;
+    const prev = this.prev;
+    const heading = fix.headingDeg ?? (prev && distanceM(prev.at, fix.at) > 8 ? bearingDeg(prev.at, fix.at) : this.lastHeading);
+    // Some phones leave speed out; then it's worked out from the last fix, like the navigator does.
+    const speed = fix.speedMps ?? (prev && fix.time > prev.time ? distanceM(prev.at, fix.at) / ((fix.time - prev.time) / 1000) : 0);
+    this.prev = fix;
     const last = this.trail[this.trail.length - 1];
     if (!last || distanceM(last, fix.at) >= TRAIL_STEP_M) this.trail = [...this.trail, fix.at].slice(-TRAIL_POINTS);
     if (speed < MOVING_MPS) this.trail = [fix.at];

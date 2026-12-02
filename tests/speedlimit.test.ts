@@ -74,6 +74,12 @@ describe("Speed limits", () => {
     expect(t.asked.length).toBeLessThanOrEqual(Math.ceil(3000 / RECHECK_M) + 2);
   });
 
+  it("works out the speed from the fixes when the phone leaves it out", async () => {
+    const t = setup(byHeading);
+    await t.drive(90, 1500, null);
+    expect(t.said).toEqual(["Speed limit 35 on Main Avenue."]);
+  });
+
   it("stays quiet when turned off", async () => {
     const t = setup(byHeading);
     t.limits.setEnabled(false);
