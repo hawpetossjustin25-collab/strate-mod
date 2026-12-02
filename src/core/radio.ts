@@ -101,6 +101,13 @@ export class Radio {
     await this.load();
   }
 
+  /** Reconnects the current station from its first stream. */
+  async retry(): Promise<void> {
+    if (!this.on) return;
+    this.urlIndex = 0;
+    await this.load();
+  }
+
   stop(): void {
     this.on = false;
     this.out.pause();

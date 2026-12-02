@@ -9,24 +9,32 @@ import type { ReportStorage } from "./core/reports";
 
 const native = Capacitor.isNativePlatform();
 
-export async function watchGps(onFix: (f: Fix) => void, onError: (msg: string) => void): Promise<void> {
+/** Starts GPS; resolves to a function that stops it. */
+export async function watchGps(onFix: (f: Fix) => void, onError: (msg: string) => void): Promise<() => Promise<void>> {
   const handle = (lat: number, lon: number, speed: number | null, heading: number | null, time: number) =>
     onFix({ at: { lat, lon }, speedMps: speed ?? null, headingDeg: Number.isFinite(heading) ? heading : null, time });
   if (native) {
     const perm = await Geolocation.requestPermissions({ permissions: ["location"] });
-    if (perm.location !== "granted") return onError("Strate Mod needs location permission.");
-    await Geolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 1000 }, (pos, err) => {
+    if (perm.location !== "granted") {
+      onError("Strate Mod needs location permission.");
+      return async () => undefined;
+    }
+    const id = await Geolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 1000 }, (pos, err) => {
       if (err || !pos) return onError("Waiting for GPS…");
       handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, pos.coords.heading, pos.timestamp);
     });
-    return;
+    return () => Geolocation.clearWatch({ id });
   }
-  if (!navigator.geolocation) return onError("This device has no GPS.");
-  navigator.geolocation.watchPosition(
+  if (!navigator.geolocation) {
+    onError("This device has no GPS.");
+    return async () => undefined;
+  }
+  const id = navigator.geolocation.watchPosition(
     (pos) => handle(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, pos.coords.heading, pos.timestamp),
     () => onError("Waiting for GPS…"),
     { enableHighAccuracy: true, maximumAge: 1000 },
   );
+  return async () => navigator.geolocation.clearWatch(id);
 }
 
 /**
@@ -50,11 +58,24 @@ export const feedFetch = async (url: string, init?: RequestInit): Promise<Respon
 /** Speaks one line at a time; `duck` wraps each line so music can turn down while it plays. */
 export class PhoneSpeaker implements Speaker {
   private queue: Promise<void> = Promise.resolve();
+  /** The last speaking error, cleared by the next line that is spoken. */
+  error: string | null = null;
 
   constructor(private readonly duck: (talk: () => Promise<void>) => Promise<void> = (t) => t()) {}
 
   say(text: string): void {
-    this.queue = this.queue.then(() => this.duck(() => speakNow(text))).catch(() => undefined);
+    this.queue = this.queue
+      .then(() => this.duck(() => speakNow(text)))
+      .then(() => void (this.error = null))
+      .catch((e: unknown) => void (this.error = e instanceof Error ? e.message : String(e)));
+  }
+
+  /** Drops anything stuck in the queue and stops the phone's speech engine. */
+  async reset(): Promise<void> {
+    this.queue = Promise.resolve();
+    this.error = null;
+    if (native) await TextToSpeech.stop().catch(() => undefined);
+    else if ("speechSynthesis" in window) speechSynthesis.cancel();
   }
 }
 

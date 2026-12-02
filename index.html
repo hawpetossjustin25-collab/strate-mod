@@ -13,7 +13,20 @@
     <header id="top">
       <div id="status">Finding your location…</div>
       <div id="say" aria-live="polite"></div>
+      <button id="health" class="light green" type="button" aria-controls="health-panel">Self-test</button>
     </header>
+    <section id="health-panel" hidden aria-label="Self-test and Dark RSI">
+      <h2>Self-test</h2>
+      <ul id="health-list"></ul>
+      <h3>Test library (problems caught)</h3>
+      <ul id="health-library"></ul>
+      <h3>Dark RSI log</h3>
+      <ul id="health-log"></ul>
+      <div class="row">
+        <button id="health-run" type="button">Run all tests now</button>
+        <button id="health-close" type="button">Close</button>
+      </div>
+    </section>
     <section id="layers" aria-label="God's Eye View">
       <span id="cnt-hc" class="chip hc">the hoe cakes 0</span>
       <span id="cnt-cam" class="chip">cameras 0</span>

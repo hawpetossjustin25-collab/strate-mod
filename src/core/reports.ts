@@ -92,6 +92,12 @@ export class ReportStore {
     return this.active().filter((r) => distanceM(r.at, at) <= radiusM);
   }
 
+  /** Writes every report to storage again (Dark RSI's repair when saving stopped working). */
+  resave(): void {
+    this.prune();
+    this.persist();
+  }
+
   private nearest(at: LatLon): HoeCakesReport | undefined {
     let best: HoeCakesReport | undefined;
     let bestD = Infinity;

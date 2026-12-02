@@ -62,6 +62,7 @@ export class Navigator {
   private offRouteFixes = 0;
   private busy: Promise<void> = Promise.resolve();
   private listeners: ((s: NavState) => void)[] = [];
+  private selfTest: (() => Promise<string>) | null = null;
 
   constructor(
     private readonly router: Router,
@@ -75,6 +76,23 @@ export class Navigator {
 
   onChange(fn: (s: NavState) => void): void {
     this.listeners.push(fn);
+  }
+
+  /** What "run a self test" does (Dark RSI's full round). */
+  setSelfTest(fn: () => Promise<string>): void {
+    this.selfTest = fn;
+  }
+
+  /** Gets the route to the current destination again from where the car is. Throws if the service can't. */
+  async refreshRoute(): Promise<void> {
+    const car = this.s.car;
+    const dest = this.s.destination;
+    if (!car || !dest) throw new Error("no destination");
+    this.s.route = await this.router.route(car, dest.at);
+    this.spokenTurns.clear();
+    this.offRouteFixes = 0;
+    this.lastCheck = -Infinity;
+    this.emit();
   }
 
   /** Waits for any route request still running. */
@@ -121,6 +139,9 @@ export class Navigator {
         return this.say("Directions stopped. I'll still watch for the hoe cakes while you drive.");
       case "howFar":
         return this.sayHowFar();
+      case "selfTest":
+        if (!this.selfTest) return this.say("The self test isn't ready yet.");
+        return this.say(await this.selfTest());
       case "unknown":
         return this.say("Sorry, I didn't catch that. Say something like navigate to Hornbacher's.");
     }

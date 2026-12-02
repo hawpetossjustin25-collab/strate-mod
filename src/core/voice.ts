@@ -8,6 +8,7 @@ export type Command =
   | { kind: "resume" }
   | { kind: "howFar" }
   | { kind: "nearby" }
+  | { kind: "selfTest" }
   | { kind: "unknown"; heard: string };
 
 const NAVIGATE = /^(?:hey strate mod[, ]*)?(?:please )?(?:navigate|take me|directions|drive|go|get me|route me|bring me|show me the way)(?: me)?(?: over)? (?:to|towards|toward) (?:the )?(.+)$/;
@@ -34,6 +35,7 @@ export function parseCommand(heard: string): Command {
     if (/\b(?:any|anything|around|near(?:by)?|close)\b.*\?|^(?:are|any|where)\b/.test(s)) return { kind: "nearby" };
     return { kind: "report" };
   }
+  if (/\b(?:self[ -]?test|system check|health check|test yourself|dark rsi|diagnostics?)\b/.test(s)) return { kind: "selfTest" };
   const nav = NAVIGATE.exec(s);
   if (nav?.[1]) return { kind: "navigate", place: nav[1].trim() };
   if (/^(?:stop|cancel|end|quit)(?: the)? (?:navigation|directions|route|navigating)$|^(?:stop|cancel)$/.test(s)) {
