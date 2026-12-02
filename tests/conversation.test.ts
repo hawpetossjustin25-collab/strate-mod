@@ -11,6 +11,7 @@ import {
   GEMINI_MODELS,
   GeminiBrain,
   JarvisBrain,
+  JARVIS_MAX_CHARS,
   MAX_LOG,
   MAX_TURNS,
   OFFLINE_SAY,
@@ -196,6 +197,26 @@ describe("Jarvis link", () => {
 });
 
 describe("Jarvis poll that hangs", () => {
+  it("always sends the driver's question whole, shortening the background instead", async () => {
+    const kv = new Kv();
+    kv.set(JarvisBrain.KEY, JSON.stringify({ origin: "https://a.trycloudflare.com", token: "tok" }));
+    let sent = "";
+    const fetchFn: FetchFn = async (url, init) => {
+      if (url.endsWith("/api/send")) {
+        sent = JSON.parse(String(init?.body)).text;
+        return json(200, { turn: "t1" });
+      }
+      return json(200, { done: true, events: [{ kind: "reply", text: "Leo plays hockey." }] });
+    };
+    const j = new JarvisBrain(kv, fetchFn, async () => undefined, 2000);
+    const long = "x".repeat(600);
+    const turns: Turn[] = [...Array.from({ length: 6 }, (_, i) => ({ role: (i % 2 ? "model" : "user") as Turn["role"], text: long, at: i })), { role: "user", text: "what sport does my son play?", at: 9 }];
+    await j.reply(turns, "Memories: " + "y".repeat(5000)).catch(() => undefined);
+    expect(sent.length).toBeLessThanOrEqual(JARVIS_MAX_CHARS);
+    expect(sent.endsWith("\nwhat sport does my son play?")).toBe(true);
+    expect(sent.startsWith("[Asked through Lil Puppa")).toBe(true);
+  });
+
   it("gives up after the overall wait instead of blocking Talk", async () => {
     const kv = new Kv();
     kv.set(JarvisBrain.KEY, JSON.stringify({ origin: "https://a.trycloudflare.com", token: "tok" }));

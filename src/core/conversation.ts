@@ -54,6 +54,8 @@ export const FOLLOW_UP_MS = 2 * 60_000;
 export const MAX_TURNS = 16;
 /** Turns of one conversation kept for the look back after it ends (the brain only sees the last MAX_TURNS). */
 export const MAX_LOG = 80;
+/** Longest message Jarvis's phone API takes. */
+export const JARVIS_MAX_CHARS = 3900;
 export const BRAIN_TIMEOUT_MS = 15_000;
 
 export const PERSONA =
@@ -301,16 +303,18 @@ export class JarvisBrain implements Brain {
   async reply(turns: readonly Turn[], context: string): Promise<BrainReply> {
     const link = this.link;
     if (!link) throw new BrainError("Jarvis isn't linked", "off");
-    const last = turns[turns.length - 1]?.text ?? "";
+    const last = (turns[turns.length - 1]?.text ?? "").slice(0, JARVIS_MAX_CHARS - 200);
     const earlier = turns.slice(-7, -1).map((t) => `${t.role === "user" ? "Driver" : "Lil Puppa"}: ${t.text}`).join("\n");
-    const text =
-      `[Asked through Lil Puppa while driving. Answer in one to three short spoken sentences. ${context}]` +
-      (earlier ? `\n[Earlier in this conversation:\n${earlier}]` : "") +
-      `\n${last}`;
+    // The question always goes whole; the background is shortened to fit what's left of Jarvis's limit.
+    const room = JARVIS_MAX_CHARS - last.length - 1;
+    const intro = `[Asked through Lil Puppa while driving. Answer in one to three short spoken sentences. `;
+    const ctx = `${intro}${context}`.slice(0, Math.max(intro.length, room - 1)) + "]";
+    const past = earlier ? `\n[Earlier in this conversation:\n${earlier}`.slice(0, Math.max(0, room - ctx.length - 1)) : "";
+    const text = `${ctx}${past ? `${past}]` : ""}\n${last}`;
     let res: Response;
     try {
       res = await withTimeout(
-        this.fetchFn(`${link.origin}/api/send`, { method: "POST", headers: { ...this.auth(link), "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, 3900) }) }),
+        this.fetchFn(`${link.origin}/api/send`, { method: "POST", headers: { ...this.auth(link), "Content-Type": "application/json" }, body: JSON.stringify({ text }) }),
         BRAIN_TIMEOUT_MS,
       );
     } catch {
