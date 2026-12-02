@@ -261,7 +261,9 @@ export class LongMemory {
     let score = 0;
     for (const m of this.memories) {
       const mw = words(m.text);
-      const s = w.size ? [...w].filter((x) => mw.has(x)).length / w.size : 0;
+      const hits = [...w].filter((x) => mw.has(x)).length;
+      // Ties go to the memory that is most about what was said ("my dog's real name" over "my dog's name tag").
+      const s = w.size && mw.size ? hits / w.size + (hits / mw.size) * 0.01 : 0;
       if (s > score) [best, score] = [m, s];
     }
     if (!best || score < 0.6) return null;

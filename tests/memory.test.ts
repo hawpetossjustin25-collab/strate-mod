@@ -91,6 +91,14 @@ describe("LongMemory", () => {
     expect(m.forget("that I work at Sanford")?.text).toBe("You work at Sanford");
   });
 
+  it("forgets the memory most about what was said when two match equally", () => {
+    const m = new LongMemory(new Kv());
+    m.remember("Your dog's name tag says Buddy from the shelter");
+    m.remember("Your dog's real name is Max");
+    expect(m.forget("my dog's actual name")?.text).toBe("Your dog's real name is Max");
+    expect(m.all().map((x) => x.text)).toEqual(["Your dog's name tag says Buddy from the shelter"]);
+  });
+
   it("erases everything only when asked twice, and can bring it back", () => {
     let t = 0;
     const m = new LongMemory(new Kv(), null, () => t);
