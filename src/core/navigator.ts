@@ -2,7 +2,7 @@ import { bearingDeg, distanceM, METERS_PER_MILE, miles, nearestOnPath, type LatL
 import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./guidance";
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
-import { isSavedPlaceWord, plausible, rankPlaces, resolvePlace } from "./places";
+import { findKind, isSavedPlaceWord, placesLike, plausible, rankPlaces, resolvePlace, sayOthers, streetOf } from "./places";
 import { bestCommand, parseCommand, type Command } from "./voice";
 import type { AssistResult } from "./assistant";
 
@@ -58,6 +58,7 @@ export class Navigator {
   private fastSince: number | null = null;
   private slowSince: number | null = null;
   private prev: Fix | null = null;
+  private suggest: ((list: Place[]) => void) | null = null;
   private lastCheck = -Infinity;
   private warned = new Set<string>();
   private spokenTurns = new Set<number>();
@@ -85,6 +86,11 @@ export class Navigator {
   /** What "run a self test" does (Dark RSI's full round). */
   setSelfTest(fn: () => Promise<string>): void {
     this.selfTest = fn;
+  }
+
+  /** Gets the list read out after directions start ([the destination, ...places like it]) for "the second one". */
+  setSuggestions(fn: (list: Place[]) => void): void {
+    this.suggest = fn;
   }
 
   /** The planner, phone and town events: tried before directions for every command. */
@@ -203,6 +209,18 @@ export class Navigator {
       return this.say(`I don't have ${place.replace(/^my /, "")} saved. Say the address, like take me to 1104 2nd Ave S, Moorhead.`);
     }
     const q = resolvePlace(place);
+    let kind: Awaited<ReturnType<typeof findKind>> = null;
+    try {
+      kind = await findKind(this.router, q.query, car);
+    } catch {
+      kind = null; // TomTom's category search failed: the name search below still runs
+    }
+    if (kind) {
+      const best = kind.places[0]!;
+      const street = streetOf(best.address);
+      await this.navigateToPlace(best, `The closest ${kind.kind.toLowerCase()} is ${best.name}${street ? ` at ${street}` : ""}.`);
+      return this.offerOthers(best, kind.places, car);
+    }
     let found: Place[];
     try {
       found = await this.router.search(q.query, car);
@@ -219,11 +237,26 @@ export class Navigator {
           : `I couldn't find ${place} around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.`,
       );
     }
-    return this.navigateToPlace(best);
+    await this.navigateToPlace(best);
+    return this.offerOthers(best, [], car);
+  }
+
+  /** After directions start, reads out a few other places that do the same thing, for "the second one". */
+  private async offerOthers(best: Place, pool: readonly Place[], car: LatLon): Promise<void> {
+    if (this.s.destination !== best || best.poi === false) return;
+    let list: Place[];
+    try {
+      list = await placesLike(this.router, best, pool, car);
+    } catch {
+      return;
+    }
+    if (!list.length || this.s.destination !== best) return;
+    this.suggest?.([best, ...list]);
+    this.say(sayOthers(list, car));
   }
 
   /** Starts directions to a place already found (a business, an event's venue, an appointment). */
-  async navigateToPlace(best: Place): Promise<void> {
+  async navigateToPlace(best: Place, lead = ""): Promise<void> {
     const car = this.s.car;
     if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
     try {
@@ -239,7 +272,7 @@ export class Navigator {
     this.offRouteFixes = 0;
     this.lastCheck = -Infinity;
     const r = this.s.route;
-    this.say(`Starting directions to ${best.name}, ${miles(r.lengthM)}, about ${Math.max(1, Math.round(r.timeS / 60))} minutes.`);
+    this.say(`${lead ? `${lead} ` : ""}Starting directions to ${best.name}, ${miles(r.lengthM)}, about ${Math.max(1, Math.round(r.timeS / 60))} minutes.`);
     await this.check(this.s.car ?? car);
   }
 

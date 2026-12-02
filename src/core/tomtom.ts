@@ -22,11 +22,24 @@ export interface Place {
   poi?: boolean;
   /** The business's phone number, as TomTom lists it. */
   phone?: string;
+  /** TomTom's POI category ids (grocery store, tire service...), for "places like it". */
+  categoryIds?: number[];
+}
+
+/** One of TomTom's POI categories, with the other names people use for it. */
+export interface Category {
+  id: number;
+  name: string;
+  synonyms: string[];
 }
 
 export interface Router {
   route(from: LatLon, to: LatLon, avoid?: readonly Box[]): Promise<Route>;
   search(query: string, near: LatLon): Promise<Place[]>;
+  /** The places of these categories nearest to `near`, closest first. */
+  nearby?(categoryIds: readonly number[], near: LatLon): Promise<Place[]>;
+  /** Every POI category TomTom knows. */
+  categories?(): Promise<Category[]>;
 }
 
 export class RouterError extends Error {}
@@ -81,7 +94,7 @@ export class TomTomRouter implements Router {
         .map((i) => ({
           text: i.message as string,
           offsetM: i.routeOffsetInMeters ?? 0,
-          at: { lat: i.point?.latitude ?? 0, lon: i.point?.longitude ?? 0 },
+        at: { lat: i.point?.latitude ?? 0, lon: i.point?.longitude ?? 0 },
         })),
     };
   }
@@ -99,18 +112,33 @@ export class TomTomRouter implements Router {
       typeahead: "false",
     });
     const res = await this.fetchFn(`${this.base}/search/2/search/${encodeURIComponent(text)}.json?${q}`);
-    const body = (await readJson(res)) as TomTomSearchResponse;
-    return (body.results ?? [])
-      .filter((r) => r.position)
-      .map((r) => ({
-        name: r.poi?.name ?? r.address?.freeformAddress ?? text,
-        address: r.address?.freeformAddress ?? "",
-        at: { lat: r.position!.lat, lon: r.position!.lon },
-        poi: !!r.poi?.name,
-        ...(r.poi?.phone ? { phone: r.poi.phone } : {}),
-      }));
+    return toPlaces((await readJson(res)) as TomTomSearchResponse, text);
+  }
+
+  async nearby(categoryIds: readonly number[], near: LatLon): Promise<Place[]> {
+    if (!categoryIds.length) return [];
+    const q = new URLSearchParams({
+      key: this.key,
+      lat: fix(near.lat),
+      lon: fix(near.lon),
+      radius: String(NEARBY_RADIUS_M),
+      limit: "10",
+      countrySet: "US",
+      categorySet: categoryIds.slice(0, 10).join(","),
+    });
+    const res = await this.fetchFn(`${this.base}/search/2/nearbySearch/.json?${q}`);
+    return toPlaces((await readJson(res)) as TomTomSearchResponse, "");
+  }
+
+  async categories(): Promise<Category[]> {
+    const res = await this.fetchFn(`${this.base}/search/2/poiCategories.json?${new URLSearchParams({ key: this.key })}`);
+    const body = (await readJson(res)) as { poiCategories?: { id: number; name: string; synonyms?: string[] }[] };
+    return (body.poiCategories ?? []).map((c) => ({ id: c.id, name: c.name, synonyms: c.synonyms ?? [] }));
   }
 }
+
+/** How far "places like it" are looked for: 40 km covers Fargo, Moorhead, West Fargo and Dilworth. */
+export const NEARBY_RADIUS_M = 40_000;
 
 /** Avoid boxes around report spots, nearest first, capped at TomTom's limit. */
 export function avoidBoxes(spots: readonly LatLon[], halfM = 250): Box[] {
@@ -147,8 +175,21 @@ interface TomTomRouteResponse {
 
 interface TomTomSearchResponse {
   results?: {
-    poi?: { name?: string; phone?: string };
+    poi?: { name?: string; phone?: string; categorySet?: { id: number }[] };
     address?: { freeformAddress?: string };
     position?: { lat: number; lon: number };
   }[];
+}
+
+function toPlaces(body: TomTomSearchResponse, text: string): Place[] {
+  return (body.results ?? [])
+    .filter((r) => r.position)
+    .map((r) => ({
+      name: r.poi?.name ?? r.address?.freeformAddress ?? text,
+      address: r.address?.freeformAddress ?? "",
+      at: { lat: r.position!.lat, lon: r.position!.lon },
+      poi: !!r.poi?.name,
+      ...(r.poi?.phone ? { phone: r.poi.phone } : {}),
+      ...(r.poi?.categorySet?.length ? { categoryIds: r.poi.categorySet.map((c) => c.id) } : {}),
+    }));
 }

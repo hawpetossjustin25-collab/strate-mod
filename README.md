@@ -76,6 +76,14 @@ secret in CI) and ends up only inside the built app.
 God's Eye View © 2026 Bilawal Sidhu, MIT. Map data © TomTom and © OpenStreetMap contributors (ODbL).
 Aircraft positions from adsb.lol.
 
+## Finding a kind of place
+
+"Take me to a tire shop", "I need a pharmacy" or "where can I get gas" match TomTom's POI categories
+(`matchCategory` in `src/core/places.ts`, everyday words in `KIND_WORDS`), so directions go to the closest place of
+that kind (TomTom `nearbySearch`). After directions start to any business, up to 3 other places that do the same
+thing are read out; "take me to the second one", "call the second one" and "save that number" use that list.
+Tests: `tests/finder.test.ts` (offline) and `tests/finder.live.test.ts` (real TomTom).
+
 ## Release builds
 
 The release APK is signed with a keystore that stays out of git. Point the build at it with `STRATE_KEYSTORE`

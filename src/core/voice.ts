@@ -42,6 +42,9 @@ const NAVIGATE: readonly RegExp[] = [
   /^how (?:do|can|would|should) (?:i|we) (?:get|go|drive) to (.+)$/,
   /^(?:what's|what is|whats) the (?:way|route|best way|fastest way) to (.+)$/,
   /^(?:where is|where's|wheres|find me|find|search for|look up|locate)(?: the| a| an)? (.+)$/,
+  /^(?:i need|i'm looking for|im looking for|i am looking for|looking for|we need|i want|i'm hungry for|im hungry for)(?: to find)? ((?:a|an|some|the nearest|the closest|a good|the best|a cheap) .+)$/,
+  /^where (?:can|could|do|should|would) (?:i|we) (?:get|find|buy|grab|go for) (.+)$/,
+  /^(?:is there|are there|is there a|any)(?: a| an| any| some)? (.+?) (?:near me|nearby|around here|close by|close|in town)$/,
   /^(?:navigate|navigation|directions|take me|bring me)(?: me)? (.+)$/,
   /^((?:the |a )?(?:nearest|closest) .+)$/,
 ];
@@ -177,8 +180,8 @@ function parseAssist(s: string, req: string): Command | null {
 function cleanPlace(raw: string | undefined): string {
   return (raw ?? "")
     .replace(TRAILING, "")
-    .replace(/^(?:the|a|an) /, "")
-    .replace(/[,.]+$/, "")
+    .replace(/^(?:a good|a cheap|the best|the|a|an|some|any) /, "")
+    .replace(/[,.?]+$/, "")
     .trim();
 }
 

@@ -102,6 +102,12 @@ export class Assistant {
     }
   }
 
+  /** Directions started and other places like it were read out: "the second one" now means that list. */
+  offer(list: readonly Place[]): void {
+    this.phone.offer(list);
+    this.lastList = "business";
+  }
+
   /** A new text came in: what to say, and remember any appointment in it for a yes. */
   hearText(t: IncomingText): AssistResult {
     const { say, appointment } = this.phone.hearText(t);

@@ -260,6 +260,7 @@ function start(router: TomTomRouter): void {
   const events = new TownEvents(sources);
   const assistant = new Assistant(planner, phone, events);
   nav.setAssistant((cmd, car) => assistant.handle(cmd, car), () => void listen());
+  nav.setSuggestions((list) => assistant.offer(list));
   setUpPlanner(planner, events, nav, assistant);
 
   let wasDriving = false;
