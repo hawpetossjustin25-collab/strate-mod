@@ -48,4 +48,20 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
     const r = await later.ask("What's my wife's name?");
     expect(r.text).toMatch(/Sarah/);
   });
+
+  it("replaces an old fact when the driver corrects it", { timeout: 120_000 }, async () => {
+    const kv = new Kv();
+    const gemini = new GeminiBrain(KEY, (u, i) => fetch(u, i), kv);
+    const memory = new LongMemory(kv, (c, known) => gemini.learn(c, known));
+    const c = new Conversation([gemini], kv, () => "", Date.now, memory);
+    c.command("remember that my primary care doctor is Dr. Lee");
+    c.forget();
+    await memory.learnPending();
+    c.command("remember that my primary care doctor is now Dr. Park");
+    c.forget();
+    await memory.learnPending();
+    const texts = memory.all().map((m) => m.text).join(" | ");
+    expect(texts).toMatch(/Park/);
+    expect(texts).not.toMatch(/Lee/);
+  });
 });

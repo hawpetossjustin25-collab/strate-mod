@@ -98,7 +98,8 @@ const LEARN_PROMPT =
   "remembering about the driver: who they are, the people and places in their life, what they like or dislike, " +
   "plans and decisions. Write each one to the driver, starting with You or Your (\"Your dentist is Dr. Lee at Sanford\", \"You love tacos\"), never \"the driver\". If it updates a " +
   "known memory, set replaces to that #id, otherwise 0. Skip small talk, trivia questions and anything already " +
-  "known unchanged. Importance 1 to 5. Do not invent anything the driver didn't say.";
+  "known unchanged. Importance 1 to 5. In outdated, list the #ids of known memories this conversation shows are " +
+  "no longer true, like an old doctor when the driver names a new one. Do not invent anything the driver didn't say.";
 
 const LEARN_SCHEMA = {
   type: "OBJECT",
@@ -112,8 +113,9 @@ const LEARN_SCHEMA = {
         required: ["replaces", "text", "kind", "importance"],
       },
     },
+    outdated: { type: "ARRAY", items: { type: "INTEGER" } },
   },
-  required: ["summary", "memories"],
+  required: ["summary", "memories", "outdated"],
 };
 
 /** Newest first; a model Google retires answers 404 and the next one is used. */
@@ -400,6 +402,8 @@ export const OFFLINE_SAY =
 
 export class Conversation {
   private turns: Turn[] = [];
+  /** "Remember that ..." exchanges: kept for the look back, but not a chat, so a destination said next still goes to the map. */
+  private notes: Turn[] = [];
   private readonly breakers: Breaker[];
   /** What happened on the last question, for the self-test. */
   lastOutcome: { ok: boolean; brain: string | null; detail: string; at: number } | null = null;
@@ -412,12 +416,8 @@ export class Conversation {
     readonly memory: LongMemory | null = null,
   ) {
     this.breakers = brains.map(() => new Breaker(now));
-    try {
-      const saved = JSON.parse(store.get("lilpuppa.chat") ?? "[]") as Turn[];
-      if (Array.isArray(saved)) this.turns = saved.filter((t) => (t.role === "user" || t.role === "model") && typeof t.text === "string" && typeof t.at === "number");
-    } catch {
-      this.turns = [];
-    }
+    this.turns = loadTurns(store, "lilpuppa.chat");
+    this.notes = loadTurns(store, NOTES_KEY);
   }
 
   /** True right after an answer, when "and tomorrow?" means the conversation, not a place called Tomorrow. */
@@ -479,10 +479,10 @@ export class Conversation {
         const kept = m.remember(secondPerson(req.text), "fact", "you", 4);
         if (!kept) return "I didn't catch what to remember.";
         const answer = `Okay, I'll remember that ${lowerStart(kept.text)}.`;
-        // Part of the conversation, so the look back can tell a correction from a new fact.
+        // Looked back over with the conversation, so a correction can retire the old fact.
         this.forgetOld();
         const at = this.now();
-        this.turns = [...this.turns, { role: "user" as const, text: said, at }, { role: "model" as const, text: answer, at }].slice(-MAX_LOG);
+        this.notes = [...this.notes, { role: "user" as const, text: said, at }, { role: "model" as const, text: answer, at }].slice(-MAX_LOG);
         this.save();
         return answer;
       }
@@ -494,6 +494,12 @@ export class Conversation {
       }
       case "forget": {
         const gone = m.forget(req.text);
+        if (gone) {
+          // What told it goes too, or the look back would learn it again.
+          this.turns = this.turns.filter((t) => !m.about(t.text, gone));
+          this.notes = this.notes.filter((t) => !m.about(t.text, gone));
+          this.save();
+        }
         return gone ? `Okay, I forgot that ${lowerStart(gone.text).replace(/[.!?]+$/, "")}.` : "I don't have a memory like that.";
       }
       case "forgetAll": {
@@ -502,6 +508,7 @@ export class Conversation {
         if (r === "ask") return `That erases all ${m.all().length} things I remember about you. Say it again to erase them.`;
         // The conversation that told it is dropped unlearned, or the look back would bring it back.
         this.turns = [];
+        this.notes = [];
         this.save();
         return "Okay, I erased everything I remembered about you. Say bring back my memories if that was a mistake.";
       }
@@ -518,21 +525,35 @@ export class Conversation {
   }
 
   private forgetOld(): void {
-    const last = this.turns[this.turns.length - 1];
-    if (last && this.now() - last.at > FORGET_AFTER_MS) this.end();
+    const last = Math.max(this.turns[this.turns.length - 1]?.at ?? -Infinity, this.notes[this.notes.length - 1]?.at ?? -Infinity);
+    if (last > -Infinity && this.now() - last > FORGET_AFTER_MS) this.end();
   }
 
   private end(): void {
-    if (this.memory && this.turns.length) {
-      this.memory.queue(this.turns);
+    const log = [...this.turns, ...this.notes].sort((a, b) => a.at - b.at).slice(-MAX_LOG);
+    if (this.memory && log.length) {
+      this.memory.queue(log);
       void this.memory.learnPending();
     }
     this.turns = [];
+    this.notes = [];
     this.save();
   }
 
   private save(): void {
     this.store.set("lilpuppa.chat", JSON.stringify(this.turns));
+    this.store.set(NOTES_KEY, JSON.stringify(this.notes));
+  }
+}
+
+const NOTES_KEY = "lilpuppa.chat.notes";
+
+function loadTurns(store: Store, key: string): Turn[] {
+  try {
+    const saved = JSON.parse(store.get(key) ?? "[]") as Turn[];
+    return Array.isArray(saved) ? saved.filter((t) => (t.role === "user" || t.role === "model") && typeof t.text === "string" && typeof t.at === "number") : [];
+  } catch {
+    return [];
   }
 }
 

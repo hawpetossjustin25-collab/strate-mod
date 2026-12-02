@@ -124,8 +124,7 @@ describe("LongMemory", () => {
     m.queue(conv("my dentist is Dr. Lee at Sanford", "Got it."));
     expect(await m.learnPending()).toBe(1);
     expect(seen[0]![0]!.text).toMatch(/Dr. Lee/);
-    // The driver said it, so it counts as the driver's own words.
-    expect(m.all()[0]).toMatchObject({ text: "Their dentist is Dr. Lee at Sanford", source: "you", kind: "person" });
+    expect(m.all()[0]).toMatchObject({ text: "Their dentist is Dr. Lee at Sanford", source: "learned", kind: "person" });
     expect(m.recentSummaries().map((s) => s.text)).toEqual(["Talked about a dentist visit."]);
     expect(m.waiting()).toBe(0);
   });
@@ -156,18 +155,82 @@ describe("LongMemory", () => {
     expect(m.all().find((x) => x.id === mine.id)!.text).toBe("Your wife's name is Sarah");
   });
 
-  it("the driver correcting a fact replaces the old one after the look back", async () => {
-    const m = new LongMemory(new Kv(), async (_c, known) => ({
-      summary: "Changed doctors.",
-      memories: [{ replaces: known.find((k) => /Lee/.test(k.text))!.id, text: "Your primary care doctor is now Dr. Park", kind: "person", importance: 4 }],
-    }));
+  it("the driver correcting a fact retires the old one after the look back", async () => {
+    let seen: readonly Line[] = [];
+    const m = new LongMemory(new Kv(), async (c, known) => {
+      seen = c;
+      return { summary: "Changed doctors.", memories: [], outdated: [known.find((k) => /Lee/.test(k.text))!.id] };
+    });
     const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
     c.command("remember that my primary care doctor is Dr. Lee");
     c.command("remember that my primary care doctor is now Dr. Park");
     expect(m.all()).toHaveLength(2);
+    expect(c.active).toBe(false);
     c.forget();
     await m.learnPending();
+    expect(seen.map((l) => l.text)).toContain("remember that my primary care doctor is now Dr. Park");
     expect(m.all()).toEqual([expect.objectContaining({ text: "Your primary care doctor is now Dr. Park", source: "you" })]);
+  });
+
+  it("a guess from a denial never replaces or retires what the driver gave", () => {
+    const m = new LongMemory(new Kv());
+    const lee = m.remember("Your primary care doctor is Dr. Lee", "person", "you")!;
+    m.apply(
+      { summary: "", memories: [{ replaces: lee.id, text: "Your primary care doctor is Dr. Park", kind: "person", importance: 4 }], outdated: [lee.id] },
+      0,
+      conv("my primary care doctor isn't Dr. Park, it's still Dr. Lee", "Got it."),
+    );
+    expect(m.all().map((x) => x.text)).toContain("Your primary care doctor is Dr. Lee");
+    expect(m.all().find((x) => /Park/.test(x.text))?.source).toBe("learned");
+  });
+
+  it("a paraphrased correction updates a memory it learned before", () => {
+    const m = new LongMemory(new Kv());
+    const old = m.remember("Your dentist is Dr. Lee", "person", "learned")!;
+    m.apply({ summary: "", memories: [{ replaces: old.id, text: "Your dentist is Dr. Park", kind: "person", importance: 3 }] }, 0, conv("I switched to seeing Park for my teeth", "Okay."));
+    expect(m.all().map((x) => x.text)).toEqual(["Your dentist is Dr. Park"]);
+  });
+
+  it("a broader fact keeps separate memories that differ in one detail", () => {
+    const m = new LongMemory(new Kv());
+    m.remember("You volunteer at Sanford on Monday");
+    m.remember("You volunteer at Sanford on Wednesday");
+    m.remember("You volunteer at Sanford");
+    expect(m.all().map((x) => x.text)).toContain("You volunteer at Sanford on Wednesday");
+    expect(m.all()).toHaveLength(2);
+  });
+
+  it("forget never takes a memory below the 60% match, whatever the tie-break", () => {
+    const m = new LongMemory(new Kv());
+    const said = Array.from({ length: 22 }, (_, i) => `w${i}`);
+    m.remember(said.slice(0, 13).join(" "));
+    expect(m.forget(said.join(" "))).toBeNull();
+    expect(m.all()).toHaveLength(1);
+  });
+
+  it("a fact remembered then forgotten is not learned back when the conversation ends", async () => {
+    let seen: readonly Line[] = [];
+    const m = new LongMemory(new Kv(), async (c) => {
+      seen = c;
+      return { summary: "", memories: [] };
+    });
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    await c.ask("what's a good name for a dog?");
+    c.command("remember that my dog is called Max");
+    await c.ask("my dog is called Max by the way");
+    c.command("forget that my dog is called Max");
+    c.forget();
+    await m.learnPending();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.some((l) => /Max/.test(l.text))).toBe(false);
+  });
+
+  it("drops a memory the look back calls outdated, only if the driver talked about it", () => {
+    const m = new LongMemory(new Kv());
+    const lee = m.remember("Your primary care doctor is Dr. Lee", "person", "you")!;
+    const sarah = m.remember("Your wife's name is Sarah", "person", "you")!;
+    m.apply({ summary: "", memories: [], outdated: [lee.id, sarah.id] }, 0, conv("remember that my primary care doctor is now Dr. Park", "Okay."));
+    expect(m.all().map((x) => x.text)).toEqual(["Your wife's name is Sarah"]);
   });
 
   it("lets a learned memory update an older learned one", () => {

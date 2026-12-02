@@ -37,6 +37,8 @@ export interface Line {
 export interface Learned {
   summary: string;
   memories: { replaces: number; text: string; kind: string; importance: number }[];
+  /** Ids of known memories the conversation shows are no longer true ("my doctor is now Dr. Park" outdates Dr. Lee). */
+  outdated?: number[];
 }
 
 export type Learner = (conversation: readonly Line[], known: readonly Memory[]) => Promise<Learned>;
@@ -88,6 +90,11 @@ function overlap(a: Set<string>, b: Set<string>): number {
   let n = 0;
   for (const w of a) if (b.has(w)) n++;
   return n / Math.min(a.size, b.size);
+}
+
+/** Most of `of`'s words are in `by`. */
+function covers(by: Set<string>, of: Set<string>): boolean {
+  return of.size > 0 && [...of].filter((w) => by.has(w)).length / of.size >= 0.6;
 }
 
 /** The same memory said again: the same words, or one word more or less ("tacos" / "tacos, really"). "Alex plays hockey" and "Ben plays hockey" differ by two words, so both are kept. */
@@ -239,8 +246,6 @@ export class LongMemory {
         return old;
       }
       old.text = t;
-      // A correction ("your doctor is now Dr. Park") also replaces any other copy of the new fact.
-      this.memories = this.memories.filter((m) => m === old || !repeats(words(m.text), w));
       old.kind = kind;
       old.importance = Math.max(old.importance, clampImportance(importance));
       if (source === "you") old.source = "you";
@@ -264,11 +269,12 @@ export class LongMemory {
     for (const m of this.memories) {
       const mw = words(m.text);
       const hits = [...w].filter((x) => mw.has(x)).length;
+      if (!w.size || !mw.size || hits / w.size < 0.6) continue;
       // Ties go to the memory that is most about what was said ("my dog's real name" over "my dog's name tag").
-      const s = w.size && mw.size ? hits / w.size + (hits / mw.size) * 0.01 : 0;
+      const s = hits / w.size + (hits / mw.size) * 0.01;
       if (s > score) [best, score] = [m, s];
     }
-    if (!best || score < 0.6) return null;
+    if (!best) return null;
     this.memories = this.memories.filter((m) => m !== best);
     this.save();
     return best;
@@ -375,19 +381,31 @@ export class LongMemory {
   /** `conv`: the conversation it was learned from; the driver's own words there may correct what they said before. */
   apply(got: Learned, at = this.now(), conv: readonly Line[] = []): void {
     const said = words(conv.filter((l) => l.role === "user").map((l) => l.text).join(" "));
+    const told = conv.filter((l) => l.role === "user" && parseMemoryRequest(l.text)?.kind === "remember").map((l) => words(l.text));
     const summary = clean(typeof got.summary === "string" ? got.summary : "");
     if (summary) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;
       const kind = isKind(m.kind) ? m.kind : "fact";
       const replaces = Number.isInteger(m.replaces) ? m.replaces : 0;
-      // The driver's own words win over a guess: a memory the driver gave is only replaced by what the driver said.
+      // The driver's own words win over a guess: a learned memory never overwrites one the driver gave.
       const target = this.memories.find((x) => x.id === replaces);
-      const nw = words(m.text);
-      const fromDriver = nw.size > 0 && [...nw].filter((x) => said.has(x)).length / nw.size >= 0.75;
-      this.remember(m.text, kind, fromDriver ? "you" : "learned", m.importance, target && target.source === "you" && !fromDriver ? 0 : replaces);
+      this.remember(m.text, kind, "learned", m.importance, target && target.source === "you" ? 0 : replaces);
     }
+    // Only a memory the driver talked about in this conversation can be outdated by it, and one the driver gave
+    // only by another "remember that ..." about the same thing ("remember my doctor is now Dr. Park").
+    const outdated = new Set(Array.isArray(got.outdated) ? got.outdated.filter((id) => Number.isInteger(id)) : []);
+    this.memories = this.memories.filter((x) => {
+      if (!outdated.has(x.id)) return true;
+      const xw = words(x.text);
+      return !(x.source === "you" ? told.some((l) => covers(l, xw)) : covers(said, xw));
+    });
     this.save();
+  }
+
+  /** True when `text` is about the memory: it says most of the memory's words. */
+  about(text: string, m: Memory): boolean {
+    return covers(words(text), words(m.text));
   }
 
   /** For the self-test: the store reads back what was saved. */
