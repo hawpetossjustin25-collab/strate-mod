@@ -92,6 +92,35 @@ While driving, `src/core/speedlimit.ts` sends the last few GPS points to TomTom 
 apart agree, so a cross street at an intersection isn't announced. A road with no limit, or no signal, keeps the last
 one. Tests: `tests/speedlimit.test.ts` (offline) and `tests/speedlimit.live.test.ts` (real TomTom).
 
+## Conversation
+
+Talk also answers ordinary questions and holds a conversation (`src/core/conversation.ts`). Speech goes through the
+command parser first (`src/core/voice.ts`), so directions, the planner, calls, texts, events and the self-test work
+exactly as before. Only what isn't a command reaches the brain: a sentence the parser can't place, a short sentence
+with conversation words ("can you explain...", "tell me a joke"), a short follow-up within 2 minutes of an answer
+("and the year after?"), or a short guessed place TomTom can't find. "Start over" clears the conversation.
+
+- **Gemini** answers first (`GeminiBrain`, key from `VITE_GEMINI_KEY` at build time). It gets the last 16 turns plus
+  the time, the car's position, the destination and the speed limit. When the driver wants to go somewhere it calls
+  `navigate`, which starts normal directions. Retired models answer 404 and the next one in `GEMINI_MODELS` is used.
+- **Jarvis** answers when Gemini is out of free uses (HTTP 429) or can't be reached (`JarvisBrain`). Paste Jarvis's
+  phone link (`https://....trycloudflare.com/#c=12345678`) into the "Where to?" box once to pair; after a laptop
+  reboot paste the new link (the code isn't needed again). His yes/no gate still applies.
+- **Circuit breaker** (`Breaker`): a brain that failed twice is skipped for a minute, one out of free uses for 30
+  minutes, so the driver isn't kept waiting. With no brain it says so and the commands keep working.
+- **Memory**: turns are saved in the phone's storage, kept across restarts and updates, and dropped after 20 quiet
+  minutes.
+- **Self-test**: Dark RSI's "Conversation brain" check pings the brains every 10 minutes without using the Gemini
+  quota; its repair resets the breakers and the model choice, and is undone like any other repair if it doesn't help.
+
+Tests: `tests/conversation.test.ts` (brains, breaker, memory, self-test), `tests/voice-super.test.ts` (the Voice
+Super Test Suite: which phrases are commands and which are conversation; add every phrase that was ever routed
+wrong), `tests/conversation.live.test.ts` (real Gemini, runs with `GEMINI_KEY`).
+
+Known limits: the Gemini key ships inside the app's code like the TomTom key, so anyone with the APK could read it;
+answers about current events, scores or opening hours come only from what the model knows; the Jarvis fallback needs
+the laptop on and its phone link working.
+
 ## Release builds
 
 The release APK is signed with a keystore that stays out of git. Point the build at it with `STRATE_KEYSTORE`
@@ -100,7 +129,7 @@ The release APK is signed with a keystore that stays out of git. Point the build
 the installed app.
 
 Every release uploads three files: `strate-mod.apk`, plus `web.zip` and `update.json` from
-`npm run build && npm run release:files`. Build with `VITE_TOMTOM_KEY` (required) and `VITE_SEATGEEK_CLIENT_ID`
+`npm run build && npm run release:files`. Build with `VITE_TOMTOM_KEY` (required), `VITE_GEMINI_KEY` (conversation) and `VITE_SEATGEEK_CLIENT_ID`
 (concerts and games) set. A code-only update raises `version` in package.json but not the Android `versionName`;
 run `ALLOW_WEB_ONLY=1 npm run release:files` for it, so phones update by themselves with no Install tap. Raise `strateMod.minNative` in package.json when the code needs a newer
 Android part, so older phones get the Install button instead of code they can't run.

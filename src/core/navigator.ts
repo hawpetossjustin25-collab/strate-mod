@@ -5,6 +5,15 @@ import type { Place, Route, Router } from "./tomtom";
 import { findKind, isSavedPlaceWord, placesLike, plausible, rankPlaces, resolvePlace, sayOthers, streetOf } from "./places";
 import { bestCommand, parseCommand, type Command } from "./voice";
 import type { AssistResult } from "./assistant";
+import type { BrainReply } from "./conversation";
+
+/** Ordinary questions and conversation (src/core/conversation.ts). */
+export interface Chat {
+  ask(text: string): Promise<BrainReply>;
+  /** Right after an answer, so a short follow-up isn't taken for a place name. */
+  readonly active: boolean;
+  forget(): void;
+}
 
 export interface Fix {
   at: LatLon;
@@ -68,6 +77,7 @@ export class Navigator {
   private selfTest: (() => Promise<string>) | null = null;
   private assist: ((cmd: Command, car: LatLon | null) => Promise<AssistResult | null>) | null = null;
   private listenAgain: (() => void) | null = null;
+  private chat: Chat | null = null;
 
   constructor(
     private readonly router: Router,
@@ -97,6 +107,11 @@ export class Navigator {
   setAssistant(fn: (cmd: Command, car: LatLon | null) => Promise<AssistResult | null>, listen: () => void): void {
     this.assist = fn;
     this.listenAgain = listen;
+  }
+
+  /** Questions and conversation go here instead of "didn't understand". */
+  setChat(chat: Chat): void {
+    this.chat = chat;
   }
 
   /** Speaks a result from the assistant (a reminder, a text) and follows it up. */
@@ -145,6 +160,10 @@ export class Navigator {
         r = cmd.kind === "navigate" || cmd.kind === "unknown" ? null : { say: "Sorry, that didn't work. Try again in a minute." };
       }
       if (r) return this.deliver(r);
+    }
+    if (this.chat) {
+      if (cmd.kind === "unknown" && cmd.heard.trim()) return this.talk(cmd.heard);
+      if (cmd.kind === "navigate" && cmd.guessed && this.chat.active) return this.talk(cmd.heard ?? cmd.place);
     }
     switch (cmd.kind) {
       case "navigate":
@@ -231,6 +250,8 @@ export class Navigator {
     const isPoi = (p: Place) => p.poi !== false;
     const best = rankPlaces(found.filter((p) => plausible(p, q, isPoi)), q, car, isPoi)[0];
     if (!best) {
+      // A short sentence that wasn't a place, like "tell me a joke": it's conversation after all.
+      if (guessed && this.chat) return this.talk(place);
       return this.say(
         guessed
           ? `Sorry, I heard "${place}" but couldn't find a place by that name. Say where to go, like take me to Hornbacher's.`
@@ -390,6 +411,17 @@ export class Navigator {
     const along = nearestOnPath(r.path, car).alongM;
     const min = Math.max(1, Math.round(remainingTimeS(r, car) / 60));
     this.say(`${miles(Math.max(0, r.lengthM - along))} to ${this.s.destination.name}, about ${min} minutes.`);
+  }
+
+  private async talk(heard: string): Promise<void> {
+    const chat = this.chat!;
+    if (/^(?:start over|new conversation|forget (?:that|it|this conversation|what i said)|change the subject)$/.test(heard.trim().toLowerCase())) {
+      chat.forget();
+      return this.say("Okay, starting fresh.");
+    }
+    const r = await chat.ask(heard);
+    if (r.text) this.say(r.text);
+    if (r.navigate) await this.navigateTo(r.navigate);
   }
 
   private say(text: string): void {

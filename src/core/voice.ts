@@ -5,7 +5,7 @@ const NEED = /^(?:i need|i'm looking for|im looking for|i am looking for|looking
 export type EventsWhen = "today" | "tonight" | "tomorrow" | "weekend" | "week";
 
 export type Command =
-  | { kind: "navigate"; place: string; guessed?: true; need?: true }
+  | { kind: "navigate"; place: string; guessed?: true; need?: true; heard?: string }
   | { kind: "report" }
   | { kind: "clear" }
   | { kind: "pullOver" }
@@ -55,6 +55,9 @@ const NAVIGATE: readonly RegExp[] = [
 const NOT_A_PLACE =
   /^(?:play|pause|turn|volume|louder|quieter|radio|music|song|what|why|who|when|how|is|are|am|do|does|did|can|could|should|will|thanks|thank|hello|hi|hey|yes|yeah|no|nope|ok|okay|help|repeat|say|tell|call|text|open|close|start|cancel|stop|never|nothing|i|it|that|this)\b/;
 const MAX_GUESS_WORDS = 6;
+/** Words that make a short sentence a question or conversation, not a place ("can you explain how engines work"). */
+const CONVERSATIONAL =
+  /\b(?:explain|describe|teach|joke|jokes|story|stories|riddle|fact|facts|think|thinks|mean|means|meaning|opinion|believe|feel|feeling|talk|chat|recommend|suggest|history|weather|difference|bored|lonely)\b/;
 const HOE_CAKES = /\b(?:the )?ho(?:e|w|ll)?[ -]?cakes?\b/;
 
 export function normalize(heard: string): string {
@@ -92,9 +95,9 @@ export function parseCommand(heard: string): Command {
     if (place) return re === NEED ? { kind: "navigate", place, need: true } : { kind: "navigate", place };
   }
   const words = req.split(" ").length;
-  if (req && words <= MAX_GUESS_WORDS && !NOT_A_PLACE.test(req)) {
+  if (req && words <= MAX_GUESS_WORDS && !NOT_A_PLACE.test(req) && !CONVERSATIONAL.test(req)) {
     const place = cleanPlace(req);
-    if (place) return { kind: "navigate", place, guessed: true };
+    if (place) return { kind: "navigate", place, guessed: true, heard };
   }
   return { kind: "unknown", heard };
 }

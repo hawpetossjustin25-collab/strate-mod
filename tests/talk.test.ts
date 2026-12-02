@@ -171,14 +171,14 @@ describe("Talk: hearing where to go", () => {
   });
 
   it("marks a bare place name as a guess, and a clear request as not", () => {
-    expect(parseCommand("Hornbacher's")).toEqual({ kind: "navigate", place: "hornbacher's", guessed: true });
+    expect(parseCommand("Hornbacher's")).toMatchObject({ kind: "navigate", place: "hornbacher's", guessed: true });
     expect(parseCommand("take me to Hornbacher's")).toEqual({ kind: "navigate", place: "hornbacher's" });
   });
 
   it("picks the phone's alternative that is a clear request", () => {
     expect(bestCommand(["horn bakers", "take me to hornbachers", "taking me to horn bakers"])).toEqual({ kind: "navigate", place: "hornbachers" });
     expect(bestCommand(["play the honey cakes", "the hoe cakes are here"])).toEqual({ kind: "report" });
-    expect(bestCommand(["what is that", "west acres"])).toEqual({ kind: "navigate", place: "west acres", guessed: true });
+    expect(bestCommand(["what is that", "west acres"])).toMatchObject({ kind: "navigate", place: "west acres", guessed: true });
     expect(bestCommand(["what is that"])).toEqual({ kind: "unknown", heard: "what is that" });
     expect(bestCommand([])).toEqual({ kind: "unknown", heard: "" });
   });

@@ -1,0 +1,458 @@
+// Ordinary questions and conversation: anything that isn't a directions, planner, phone or events command goes to
+// an AI brain with the last few turns, so follow-ups like "what about tomorrow?" make sense. Gemini answers first;
+// when its free quota runs out or it can't be reached, Jarvis on the laptop answers through his phone link.
+import type { Check, Repair } from "./darkrsi";
+
+export interface Turn {
+  role: "user" | "model";
+  text: string;
+  at: number;
+}
+
+export interface BrainReply {
+  text: string;
+  /** The driver asked to go somewhere: start directions to this. */
+  navigate?: string;
+}
+
+export type BrainFailure = "quota" | "down" | "denied" | "off";
+
+export class BrainError extends Error {
+  constructor(
+    message: string,
+    readonly kind: BrainFailure,
+  ) {
+    super(message);
+  }
+}
+
+export interface Brain {
+  readonly name: string;
+  /** False when it can't be used at all (no key, Jarvis not linked). */
+  ready(): boolean;
+  reply(turns: readonly Turn[], context: string): Promise<BrainReply>;
+  /** A cheap request that proves the brain can be reached, without using up its quota. */
+  ping(): Promise<void>;
+  /** Forget what it learned about the service (e.g. which model works), for a repair. */
+  reset?(): void;
+}
+
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface Store {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+}
+
+/** Turns older than this start a new conversation. */
+export const FORGET_AFTER_MS = 20 * 60_000;
+/** Within this long of the last answer, a short reply like "and tomorrow?" is a follow-up, not a place. */
+export const FOLLOW_UP_MS = 2 * 60_000;
+export const MAX_TURNS = 16;
+export const BRAIN_TIMEOUT_MS = 15_000;
+
+export const PERSONA =
+  "You are Lil Puppa, a friendly voice assistant in a car app for a driver in Fargo-Moorhead (North Dakota and " +
+  "Minnesota). Everything you write is read aloud while the person drives, so answer in one to three short, plain " +
+  "spoken sentences: no lists, markdown, emoji, links or spelled-out URLs. Keep the conversation going naturally, " +
+  "use what was said earlier for follow-up questions, and follow the driver when they change the subject. If you " +
+  "don't know something current (news, scores, prices, opening hours), say so instead of guessing. Never encourage " +
+  "texting, watching video or anything unsafe while driving. If the driver wants to go somewhere, call navigate " +
+  "with the place or kind of place instead of describing the way.";
+
+const NAVIGATE_TOOL = {
+  functionDeclarations: [
+    {
+      name: "navigate",
+      description: "Start turn-by-turn driving directions to a named place, an address or a kind of place (like 'pharmacy').",
+      parameters: { type: "OBJECT", properties: { place: { type: "STRING", description: "What to search for on the map" } }, required: ["place"] },
+    },
+  ],
+};
+
+/** Newest first; a model Google retires answers 404 and the next one is used. */
+export const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"];
+
+interface GeminiResponse {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name?: string; args?: { place?: unknown } } }[] } }[];
+  error?: { code?: number; message?: string; status?: string };
+}
+
+export class GeminiBrain implements Brain {
+  readonly name = "Gemini";
+  private model: number;
+  private readonly base = "https://generativelanguage.googleapis.com/v1beta/models";
+
+  constructor(
+    private readonly key: string,
+    private readonly fetchFn: FetchFn = (u, i) => fetch(u, i),
+    private readonly store?: Store,
+  ) {
+    const saved = Number(store?.get("lilpuppa.gemini.model") ?? 0);
+    this.model = Number.isInteger(saved) && saved >= 0 && saved < GEMINI_MODELS.length ? saved : 0;
+  }
+
+  get modelName(): string {
+    return GEMINI_MODELS[this.model]!;
+  }
+
+  ready(): boolean {
+    return this.key.length > 0;
+  }
+
+  reset(): void {
+    this.setModel(0);
+  }
+
+  async ping(): Promise<void> {
+    if (!this.ready()) throw new BrainError("no Gemini key in this build", "off");
+    const res = await withTimeout(this.fetchFn(`${this.base}/${this.modelName}?key=${encodeURIComponent(this.key)}`), BRAIN_TIMEOUT_MS);
+    if (res.status === 404) {
+      this.nextModel();
+      throw new BrainError(`model retired, switched to ${this.modelName}`, "down");
+    }
+    if (!res.ok) throw failure(res.status, "Gemini");
+  }
+
+  async reply(turns: readonly Turn[], context: string): Promise<BrainReply> {
+    if (!this.ready()) throw new BrainError("no Gemini key in this build", "off");
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: `${PERSONA}\n\n${context}` }] },
+      contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
+      tools: [NAVIGATE_TOOL],
+      generationConfig: { maxOutputTokens: 400, temperature: 0.7 },
+    });
+    for (let tries = 0; tries < GEMINI_MODELS.length; tries++) {
+      let res: Response;
+      try {
+        res = await withTimeout(
+          this.fetchFn(`${this.base}/${this.modelName}:generateContent?key=${encodeURIComponent(this.key)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+          }),
+          BRAIN_TIMEOUT_MS,
+        );
+      } catch (e) {
+        throw e instanceof BrainError ? e : new BrainError("can't reach Gemini", "down");
+      }
+      if (res.status === 404) {
+        this.nextModel();
+        continue;
+      }
+      if (!res.ok) throw failure(res.status, "Gemini");
+      const data = (await res.json().catch(() => ({}))) as GeminiResponse;
+      const parts = data.candidates?.[0]?.content?.parts ?? [];
+      const text = spoken(parts.filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join(" "));
+      const call = parts.find((p) => p.functionCall?.name === "navigate")?.functionCall;
+      const place = typeof call?.args?.place === "string" ? call.args.place.trim() : "";
+      if (place) return { text, navigate: place };
+      if (!text) throw new BrainError("Gemini sent an empty answer", "down");
+      return { text };
+    }
+    throw new BrainError("every Gemini model this build knows is retired", "down");
+  }
+
+  private nextModel(): void {
+    this.setModel((this.model + 1) % GEMINI_MODELS.length);
+  }
+
+  private setModel(i: number): void {
+    this.model = i;
+    this.store?.set("lilpuppa.gemini.model", String(i));
+  }
+}
+
+/** Jarvis's phone link: https://<host>.trycloudflare.com/#c=<8-digit code>. */
+export function parseJarvisLink(text: string): { origin: string; code: string | null } | null {
+  const m = /^\s*(https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?(?:#c=(\d{8}))?\s*$/i.exec(text);
+  if (!m || !/\.trycloudflare\.com$/i.test(m[1]!)) return null;
+  return { origin: m[1]!.toLowerCase(), code: m[2] ?? null };
+}
+
+/** Jarvis on the laptop, through the same phone link his phone app uses (same memory, tools and yes/no gate). */
+export class JarvisBrain implements Brain {
+  readonly name = "Jarvis";
+  static readonly KEY = "lilpuppa.jarvis";
+
+  constructor(
+    private readonly store: Store,
+    private readonly fetchFn: FetchFn,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private readonly maxWaitMs = 60_000,
+  ) {}
+
+  private get link(): { origin: string; token: string } | null {
+    try {
+      const v = JSON.parse(this.store.get(JarvisBrain.KEY) ?? "null") as { origin?: unknown; token?: unknown } | null;
+      return v && typeof v.origin === "string" && typeof v.token === "string" ? { origin: v.origin, token: v.token } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  ready(): boolean {
+    return this.link !== null;
+  }
+
+  /** Pairs with a new link, or moves to a new address when the laptop's link changed (no code needed then). */
+  async connect(text: string): Promise<string> {
+    const parsed = parseJarvisLink(text);
+    if (!parsed) return "That isn't a Jarvis phone link.";
+    const old = this.link;
+    if (!parsed.code) {
+      if (!old) return "That link has no pairing code. Ask Jarvis for the phone link and paste all of it.";
+      this.save(parsed.origin, old.token);
+      return "Got Jarvis's new address.";
+    }
+    const res = await this.fetchFn(`${parsed.origin}/api/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: parsed.code, name: "Lil Puppa", kind: "app" }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { token?: string };
+    if (!res.ok || !data.token) return "Jarvis turned down that code. Ask him for a new phone link.";
+    this.save(parsed.origin, data.token);
+    return "Connected to Jarvis. When Gemini can't answer, Jarvis will.";
+  }
+
+  async ping(): Promise<void> {
+    const link = this.link;
+    if (!link) throw new BrainError("Jarvis isn't linked", "off");
+    const res = await withTimeout(this.fetchFn(`${link.origin}/api/hello`, { headers: this.auth(link) }), BRAIN_TIMEOUT_MS);
+    const data = (await res.json().catch(() => ({}))) as { paired?: boolean };
+    if (!res.ok) throw new BrainError("can't reach Jarvis", "down");
+    if (!data.paired) throw new BrainError("Jarvis doesn't know this phone anymore", "denied");
+  }
+
+  async reply(turns: readonly Turn[], context: string): Promise<BrainReply> {
+    const link = this.link;
+    if (!link) throw new BrainError("Jarvis isn't linked", "off");
+    const last = turns[turns.length - 1]?.text ?? "";
+    const earlier = turns.slice(-7, -1).map((t) => `${t.role === "user" ? "Driver" : "Lil Puppa"}: ${t.text}`).join("\n");
+    const text =
+      `[Asked through Lil Puppa while driving. Answer in one to three short spoken sentences. ${context}]` +
+      (earlier ? `\n[Earlier in this conversation:\n${earlier}]` : "") +
+      `\n${last}`;
+    let res: Response;
+    try {
+      res = await withTimeout(
+        this.fetchFn(`${link.origin}/api/send`, { method: "POST", headers: { ...this.auth(link), "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, 3900) }) }),
+        BRAIN_TIMEOUT_MS,
+      );
+    } catch {
+      throw new BrainError("can't reach Jarvis", "down");
+    }
+    if (res.status === 401 || res.status === 403) throw new BrainError("Jarvis doesn't know this phone anymore", "denied");
+    if (!res.ok) throw new BrainError(`Jarvis answered ${res.status}`, "down");
+    const turn = ((await res.json().catch(() => ({}))) as { turn?: string }).turn;
+    if (!turn) throw new BrainError("Jarvis didn't start a turn", "down");
+    const started = Date.now();
+    let after = -1;
+    while (Date.now() - started < this.maxWaitMs) {
+      const r = await this.fetchFn(`${link.origin}/api/turn?id=${encodeURIComponent(turn)}&after=${after}&wait=20`, { headers: this.auth(link) });
+      if (!r.ok) throw new BrainError(`Jarvis answered ${r.status}`, "down");
+      const view = (await r.json().catch(() => ({}))) as { text?: string; done?: boolean; version?: number; ask?: unknown };
+      if (view.done) {
+        const said = spoken(view.text ?? "");
+        if (!said) throw new BrainError("Jarvis sent an empty answer", "down");
+        return { text: said };
+      }
+      if (view.ask) return { text: "Jarvis needs a yes or no on the laptop or his phone app for that." };
+      after = typeof view.version === "number" ? view.version : after;
+      await this.sleep(250);
+    }
+    throw new BrainError("Jarvis took too long", "down");
+  }
+
+  private auth(link: { token: string }): Record<string, string> {
+    return { Authorization: `Bearer ${link.token}` };
+  }
+
+  private save(origin: string, token: string): void {
+    this.store.set(JarvisBrain.KEY, JSON.stringify({ origin, token }));
+  }
+}
+
+/** Circuit breaker: after repeated failures a brain is skipped for a while instead of making the driver wait. */
+export class Breaker {
+  private failures = 0;
+  private openUntil = 0;
+
+  constructor(
+    private readonly now: () => number,
+    private readonly threshold = 2,
+    private readonly coolMs = 60_000,
+    private readonly quotaMs = 30 * 60_000,
+  ) {}
+
+  canTry(): boolean {
+    return this.now() >= this.openUntil;
+  }
+
+  success(): void {
+    this.failures = 0;
+    this.openUntil = 0;
+  }
+
+  failure(kind: BrainFailure): void {
+    if (kind === "quota") {
+      this.openUntil = this.now() + this.quotaMs;
+      return;
+    }
+    if (++this.failures >= this.threshold) this.openUntil = this.now() + this.coolMs;
+  }
+
+  reset(): void {
+    this.success();
+  }
+}
+
+export const OFFLINE_SAY =
+  "I can't reach my brain right now, so I can only do directions, the planner, calls and texts. Try again in a minute.";
+
+export class Conversation {
+  private turns: Turn[] = [];
+  private readonly breakers: Breaker[];
+  /** What happened on the last question, for the self-test. */
+  lastOutcome: { ok: boolean; brain: string | null; detail: string; at: number } | null = null;
+
+  constructor(
+    readonly brains: readonly Brain[],
+    private readonly store: Store,
+    private readonly context: () => string,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.breakers = brains.map(() => new Breaker(now));
+    try {
+      const saved = JSON.parse(store.get("lilpuppa.chat") ?? "[]") as Turn[];
+      if (Array.isArray(saved)) this.turns = saved.filter((t) => (t.role === "user" || t.role === "model") && typeof t.text === "string" && typeof t.at === "number");
+    } catch {
+      this.turns = [];
+    }
+  }
+
+  /** True right after an answer, when "and tomorrow?" means the conversation, not a place called Tomorrow. */
+  get active(): boolean {
+    const last = this.turns[this.turns.length - 1];
+    return !!last && last.role === "model" && this.now() - last.at <= FOLLOW_UP_MS;
+  }
+
+  history(): readonly Turn[] {
+    this.forgetOld();
+    return this.turns;
+  }
+
+  available(): boolean {
+    return this.brains.some((b) => b.ready());
+  }
+
+  async ask(text: string): Promise<BrainReply> {
+    this.forgetOld();
+    const question: Turn = { role: "user", text: text.trim(), at: this.now() };
+    const turns = [...this.turns, question].slice(-MAX_TURNS);
+    const tried: string[] = [];
+    for (const [i, brain] of this.brains.entries()) {
+      if (!brain.ready() || !this.breakers[i]!.canTry()) continue;
+      try {
+        const r = await brain.reply(turns, this.context());
+        this.breakers[i]!.success();
+        const answer = r.text || (r.navigate ? `Okay, ${r.navigate}.` : "");
+        this.turns = [...turns, { role: "model" as const, text: answer, at: this.now() }].slice(-MAX_TURNS);
+        this.save();
+        this.lastOutcome = { ok: true, brain: brain.name, detail: `${brain.name} answered.`, at: this.now() };
+        return r;
+      } catch (e) {
+        const kind = e instanceof BrainError ? e.kind : "down";
+        this.breakers[i]!.failure(kind);
+        tried.push(`${brain.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    this.lastOutcome = { ok: false, brain: null, detail: tried.join("; ") || "No brain is set up.", at: this.now() };
+    return { text: this.available() ? OFFLINE_SAY : "This build has no brain for questions yet. Directions, the planner and calls still work." };
+  }
+
+  /** "Start over" or "new conversation". */
+  forget(): void {
+    this.turns = [];
+    this.save();
+  }
+
+  resetBreakers(): void {
+    for (const b of this.breakers) b.reset();
+    for (const b of this.brains) b.reset?.();
+  }
+
+  private forgetOld(): void {
+    const last = this.turns[this.turns.length - 1];
+    if (last && this.now() - last.at > FORGET_AFTER_MS) {
+      this.turns = [];
+      this.save();
+    }
+  }
+
+  private save(): void {
+    this.store.set("lilpuppa.chat", JSON.stringify(this.turns));
+  }
+}
+
+/** The self-test check for the conversation brain, and its repair. */
+export function brainCheck(c: Conversation): { check: Check; repair: Repair } {
+  return {
+    check: {
+      id: "brain.reach",
+      title: "Conversation brain",
+      area: "brain",
+      everyMs: 10 * 60_000,
+      applies: () => c.available(),
+      run: async () => {
+        const errors: string[] = [];
+        for (const b of c.brains) {
+          if (!b.ready()) continue;
+          try {
+            await b.ping();
+            return { ok: true, detail: `${b.name} can be reached.` };
+          } catch (e) {
+            errors.push(`${b.name}: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+        return { ok: false, detail: errors.join("; ") };
+      },
+    },
+    repair: { id: "brain.reset", fixes: "brain.reach", title: "reset the brains and looked for a working model", apply: async () => c.resetBreakers() },
+  };
+}
+
+function failure(status: number, who: string): BrainError {
+  if (status === 429) return new BrainError(`${who} is out of free uses for now`, "quota");
+  if (status === 401 || status === 403) return new BrainError(`${who} turned down the key`, "denied");
+  return new BrainError(`${who} answered ${status}`, "down");
+}
+
+/** Text that sounds right read aloud: no markdown, links or extra spaces. */
+export function spoken(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[*_#`>|]+/g, "")
+    .replace(/^\s*[-•]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new BrainError("timed out", "down")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}

@@ -14,6 +14,7 @@ import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
 import { parseCommand } from "./core/voice";
+import { brainCheck, Conversation, GeminiBrain, JarvisBrain, parseJarvisLink } from "./core/conversation";
 import { sayTime, startOfDay } from "./core/when";
 import {
   confirmStarted,
@@ -33,6 +34,7 @@ import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
 const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | undefined) ?? "";
+const GEMINI_KEY = (import.meta.env.VITE_GEMINI_KEY as string | undefined) ?? "";
 const SEATGEEK_CLIENT_ID = (import.meta.env.VITE_SEATGEEK_CLIENT_ID as string | undefined) ?? "";
 const TICK_EVERY_MS = 60_000;
 const ROUND_EVERY_MS = 5_000;
@@ -239,7 +241,17 @@ function start(router: TomTomRouter): void {
     voiceError: () => speaker.error,
     resetVoice: () => speaker.reset(),
   };
-  const rsi = new DarkRsi(buildChecks(probes), buildRepairs(probes), kv, {
+  const jarvis = new JarvisBrain(kv, feedFetch);
+  const chat = new Conversation([new GeminiBrain(GEMINI_KEY, feedFetch, kv), jarvis], kv, () => {
+    const s = nav.state;
+    const where = s.car ? `The car is at latitude ${s.car.lat.toFixed(3)}, longitude ${s.car.lon.toFixed(3)}.` : "The car's location isn't known yet.";
+    const going = s.destination ? ` Directions are on to ${s.destination.name}.` : "";
+    const limit = limits.current ? ` The speed limit here is ${limits.current} mph.` : "";
+    return `It is ${new Date().toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${where}${going}${limit}`;
+  });
+  nav.setChat(chat);
+  const brain = brainCheck(chat);
+  const rsi = new DarkRsi([...buildChecks(probes), brain.check], [...buildRepairs(probes), brain.repair], kv, {
     onProblem: (_c, text) => speaker.say(text),
     onRecovered: (_c, text) => speaker.say(text),
   });
@@ -319,7 +331,10 @@ function start(router: TomTomRouter): void {
     const place = input.value.trim();
     // Typing works like Talk ("call mom", "find a plumber"); anything else is a place to go.
     if (!place) return;
-    if (parseCommand(place).kind === "unknown") {
+    if (parseJarvisLink(place)) {
+      input.value = "";
+      void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
+    } else if (parseCommand(place).kind === "unknown") {
       void nav.navigateTo(place);
     } else {
       input.value = "";

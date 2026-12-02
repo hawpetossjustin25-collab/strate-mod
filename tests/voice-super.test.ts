@@ -1,0 +1,143 @@
+// The Voice Super Test Suite: every kind of thing a driver says, and where it must go. GPS, planner, phone and
+// events commands keep their own handlers; questions and conversation go to the brain, follow-ups included.
+// This list only grows: a phrase that was ever routed wrong gets added here.
+import { describe, expect, it } from "vitest";
+import { destination, FARGO_MOORHEAD } from "../src/core/geo";
+import { Navigator, type Chat } from "../src/core/navigator";
+import { MemoryStorage, ReportStore } from "../src/core/reports";
+import { parseCommand } from "../src/core/voice";
+import type { BrainReply } from "../src/core/conversation";
+import { FakeRouter } from "./fakes";
+
+const hornbachers = { name: "Hornbacher's", address: "Fargo, ND", at: destination(FARGO_MOORHEAD, 90, 3000) };
+
+class FakeChat implements Chat {
+  asked: string[] = [];
+  forgot = 0;
+  active = false;
+  constructor(private readonly fn: (t: string) => BrainReply = (t) => ({ text: `answer to ${t}` })) {}
+  async ask(text: string): Promise<BrainReply> {
+    this.asked.push(text);
+    this.active = true;
+    return this.fn(text);
+  }
+  forget(): void {
+    this.forgot++;
+    this.active = false;
+  }
+}
+
+function setup(places = [hornbachers], fn?: (t: string) => BrainReply) {
+  const said: string[] = [];
+  const router = new FakeRouter(null, places);
+  const nav = new Navigator(router, new ReportStore(new MemoryStorage(), () => 0), { say: (s) => said.push(s) });
+  const chat = new FakeChat(fn);
+  nav.setChat(chat);
+  void nav.update({ at: FARGO_MOORHEAD, speedMps: 0, headingDeg: 0, time: 0 });
+  return { said, nav, chat, router };
+}
+
+/** Commands that must never reach the brain. */
+const COMMANDS = [
+  "take me to Hornbacher's",
+  "navigate to West Acres",
+  "find a tire shop",
+  "take me to a pharmacy",
+  "where can I get gas",
+  "stop navigation",
+  "how far",
+  "report the hoe cakes",
+  "pull over",
+  "resume",
+  "run a self test",
+  "help",
+  "call mom",
+  "what's on my schedule today",
+  "remind me to get milk at 5 pm",
+  "what's going on in town tonight",
+];
+
+/** Ordinary questions and conversation: these used to get "didn't understand". */
+const CONVERSATION = [
+  "tell me a joke",
+  "what is the capital of France",
+  "who was the first president of the United States",
+  "how do I change a flat tire",
+  "why is the sky blue",
+  "I'm bored talk to me",
+  "can you explain how a car engine works",
+  "what should I make for dinner tonight",
+  "is it going to be cold this weekend",
+  "how many ounces are in a cup",
+  "do you like music",
+  "hello how are you doing today",
+  "what's the difference between a crocodile and an alligator",
+  "thank you",
+  "tell me about the history of Fargo",
+];
+
+describe("Voice Super Test Suite: routing", () => {
+  it.each(COMMANDS)("command stays a command: %s", (said) => {
+    expect(parseCommand(said).kind).not.toBe("unknown");
+  });
+
+  it.each(CONVERSATION)("conversation goes to the brain and is answered: %s", async (said) => {
+    const t = setup();
+    await t.nav.hearAny([said]);
+    expect(t.chat.asked).toHaveLength(1);
+    expect(t.said.at(-1)).toMatch(/^answer to /);
+    expect(t.said.join(" ")).not.toMatch(/didn't understand|couldn't find/);
+  });
+
+  it("directions still work with the brain connected", async () => {
+    const t = setup();
+    await t.nav.hearAny(["take me to Hornbacher's"]);
+    expect(t.chat.asked).toEqual([]);
+    expect(t.said.at(-1)).toMatch(/^Starting directions to Hornbacher's/);
+  });
+
+  it("a short sentence that isn't a place is answered instead of 'couldn't find'", async () => {
+    const t = setup([]);
+    await t.nav.hearAny(["good morning sunshine"]);
+    expect(t.chat.asked).toEqual(["good morning sunshine"]);
+  });
+
+  it("a short follow-up right after an answer goes to the conversation, not the map", async () => {
+    const t = setup();
+    await t.nav.hearAny(["who won the world series in 2019"]);
+    await t.nav.hearAny(["and the year after"]);
+    expect(t.chat.asked).toEqual(["who won the world series in 2019", "and the year after"]);
+    expect(t.router.calls).toEqual([]);
+  });
+
+  it("switches from conversation to directions and back without mixing them up", async () => {
+    const t = setup();
+    await t.nav.hearAny(["tell me a joke"]);
+    await t.nav.hearAny(["take me to Hornbacher's"]);
+    expect(t.said.at(-1)).toMatch(/^Starting directions to Hornbacher's/);
+    await t.nav.hearAny(["why do cats purr"]);
+    expect(t.chat.asked).toEqual(["tell me a joke", "why do cats purr"]);
+  });
+
+  it("starts directions when the brain says the driver wants to go somewhere", async () => {
+    const t = setup([hornbachers], () => ({ text: "Hornbacher's has good bread.", navigate: "Hornbacher's" }));
+    await t.nav.hearAny(["my tummy is rumbling what do you suggest"]);
+    expect(t.said).toEqual(expect.arrayContaining(["Hornbacher's has good bread."]));
+    expect(t.said.at(-1)).toMatch(/^Starting directions to Hornbacher's/);
+  });
+
+  it("'start over' clears the conversation", async () => {
+    const t = setup();
+    await t.nav.hearAny(["tell me a joke"]);
+    await t.nav.hearAny(["start over"]);
+    expect(t.chat.forgot).toBe(1);
+    expect(t.said.at(-1)).toBe("Okay, starting fresh.");
+  });
+
+  it("without a brain it still explains what it can do", async () => {
+    const said: string[] = [];
+    const nav = new Navigator(new FakeRouter(null, []), new ReportStore(new MemoryStorage(), () => 0), { say: (s) => said.push(s) });
+    await nav.hearAny(["tell me a joke please right now"]);
+    expect(said.at(-1)).toMatch(/didn't understand/);
+  });
+});
