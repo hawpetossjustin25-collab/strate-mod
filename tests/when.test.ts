@@ -9,6 +9,8 @@ describe("parseWhen", () => {
     ["tomorrow morning at 6", at(11, 3, 6)],
     ["dentist tomorrow at 23 broadway at 3 pm", at(11, 3, 15)],
     ["dentist tomorrow at 5 main street at 3", at(11, 3, 15)],
+    ["dentist tomorrow at 3 at main street", at(11, 3, 15)],
+    ["appointment tomorrow at 3, arrive by 2:45 pm", at(11, 3, 15)],
     ["dentist december 5, 2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
     ["dentist december 5 2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],
     ["dentist on 12/5/2027 at 3 pm", new Date(2027, 11, 5, 15).getTime()],

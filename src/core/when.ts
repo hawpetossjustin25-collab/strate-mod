@@ -111,24 +111,16 @@ export function parseWhen(text: string, nowMs: number): When | null {
   }
   let time: { h: number; min: number; sure: boolean } | null = null;
   for (const p of TIME_PATTERNS) {
-    // A time with a.m., p.m. or minutes beats a bare hour said earlier in the sentence.
-    let guess: { t: { h: number; min: number; sure: boolean }; span: [number, number] } | null = null;
     const re = new RegExp(p.re.source, "g");
     for (let m = re.exec(s); m; m = re.exec(s)) {
       if (overlaps(spans, m.index, m.index + m[0].length)) continue;
-      const t = p.time(m, s);
-      if (!t) continue;
-      if (t.sure) {
-        guess = { t, span: [m.index, m.index + m[0].length] };
+      time = p.time(m, s);
+      if (time) {
+        spans.push([m.index, m.index + m[0].length]);
         break;
       }
-      guess ??= { t, span: [m.index, m.index + m[0].length] };
     }
-    if (guess) {
-      time = guess.t;
-      spans.push(guess.span);
-      break;
-    }
+    if (time) break;
   }
   if (!time) return null;
   if (!day || !WEEKDAY.test(dayWord)) {
