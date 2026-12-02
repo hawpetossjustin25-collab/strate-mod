@@ -6,6 +6,13 @@ const at = (month: number, day: number, h: number, min = 0) => new Date(2026 + (
 
 describe("parseWhen", () => {
   const CASES: [string, number][] = [
+    ["tomorrow morning at 6", at(11, 3, 6)],
+    ["dentist tomorrow evening at 6", at(11, 3, 18)],
+    ["Friday December 11 at 3", at(11, 11, 15)],
+    ["friday the 11th at 3", at(11, 11, 15)],
+    ["quarter to 12 pm", at(11, 2, 11, 45)],
+    ["quarter to 12 am", at(11, 2, 23, 45)],
+    ["tomorrow at quarter to 1", at(11, 3, 12, 45)],
     ["dentist tomorrow at 3", at(11, 3, 15)],
     ["dentist tomorrow at 3 pm", at(11, 3, 15)],
     ["dentist tomorrow at 3 p.m.", at(11, 3, 15)],
@@ -50,6 +57,11 @@ describe("parseWhen", () => {
     ["at 14:30", at(11, 2, 14, 30)],
     ["by 5", at(11, 2, 17)],
   ];
+  it("takes the weekday out of the title along with the date", () => {
+    const w = parseWhen("dentist friday december 11 at 3", NOW)!;
+    expect(withoutWhen("dentist friday december 11 at 3", w)).toBe("dentist");
+  });
+
   it.each(CASES)("%s", (text, want) => {
     expect(parseWhen(text, NOW)?.at).toBe(want);
   });

@@ -1,6 +1,7 @@
 // Puts the planner, phone help and town events behind the Talk button, and keeps track of follow-ups like
 // "take me there", "call the first one" and yes/no answers.
 import type { TownEvents } from "./events";
+import { INTRO } from "./greeting";
 import type { LatLon } from "./geo";
 import type { IncomingText, PhoneHelper, TextAppointment } from "./phone";
 import type { Planner } from "./planner";
@@ -67,6 +68,8 @@ export class Assistant {
       }
       case "readTexts":
         return { say: this.phone.readLast() };
+      case "help":
+        return { say: INTRO };
       case "lookup": {
         const say = await this.phone.lookup(cmd.query, car);
         if (this.phone.found.length) this.lastList = "business";

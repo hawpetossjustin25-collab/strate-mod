@@ -16,6 +16,7 @@ export type Command =
   | { kind: "removeAppointment"; what: string }
   | { kind: "events"; when: EventsWhen }
   | { kind: "readTexts" }
+  | { kind: "help" }
   | { kind: "lookup"; query: string }
   | { kind: "call"; who: string }
   | { kind: "callPick"; index: number }
@@ -54,7 +55,7 @@ export function normalize(heard: string): string {
   return heard
     .toLowerCase()
     .replace(/[’']/g, "'")
-    .replace(/[^a-z0-9#&' ,.-]/g, " ")
+    .replace(/[^a-z0-9#&' ,.:/-]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[.,]+$/, "");
@@ -137,6 +138,9 @@ function parseAssist(s: string, req: string): Command | null {
       /^(?:what|whats|what's|any|is there|are there|anything|something|tell|find|show|read|list)\b/.test(req)) {
     const when: EventsWhen = /\bweekend\b/.test(req) ? "weekend" : /\btomorrow\b/.test(req) ? "tomorrow" : /\btonight\b/.test(req) ? "tonight" : /\bweek\b/.test(req) ? "week" : "today";
     return { kind: "events", when };
+  }
+  if (/^(?:help|help me|what can you do|what do you do|what are you|who are you|how do(?:es)? (?:this|you|it) work|what can i (?:say|ask)|tell me what you can do)$/.test(req)) {
+    return { kind: "help" };
   }
   if (/^(?:read|check|play|any|do i have any|did i get any|what are)(?: me)?(?: my| the)?(?: new| last| latest| unread)? (?:texts?|text messages?|messages?)\b|^read (?:it|that|that text|that message) again$|^what did (?:it|that text|the text) say$/.test(req)) {
     return { kind: "readTexts" };

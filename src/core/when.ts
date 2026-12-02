@@ -17,19 +17,11 @@ export interface When {
 }
 
 const ORD = "(?:st|nd|rd|th)?";
+/** Dates before weekdays, so "Friday December 11" means December 11. */
 const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date | null }[] = [
   { re: /\b(?:the )?day after tomorrow\b/, day: (_m, n) => addDays(n, 2) },
   { re: /\btomorrow(?: morning| afternoon| evening| night)?\b|\btmrw\b/, day: (_m, n) => addDays(n, 1) },
   { re: /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/, day: (_m, n) => startOfDay(n) },
-  {
-    re: new RegExp(`\\b(?:on )?(?:(next|this) )?(${DAYS.join("|")})s?\\b`),
-    day: (m, n) => {
-      const want = DAYS.indexOf(m[2]!);
-      let ahead = (want - n.getDay() + 7) % 7;
-      if (m[1] === "next" && ahead === 0) ahead = 7;
-      return addDays(n, ahead);
-    },
-  },
   {
     re: new RegExp(`\\b(?:on )?(${MONTHS.join("|")}|${MONTH_SHORT.join("|")})\\.? (\\d{1,2})${ORD}\\b`),
     day: (m, n) => monthDay(n, MONTH_SHORT.indexOf(m[1]!.slice(0, 3)), Number(m[2])),
@@ -39,8 +31,18 @@ const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date |
     day: (m, n) => monthDay(n, m[2] ? MONTHS.indexOf(m[2]) : n.getMonth(), Number(m[1]), !m[2]),
   },
   { re: /\b(?:on )?(\d{1,2})\/(\d{1,2})\b/, day: (m, n) => monthDay(n, Number(m[1]) - 1, Number(m[2])) },
+  {
+    re: new RegExp(`\\b(?:on )?(?:(next|this) )?(${DAYS.join("|")})s?\\b`),
+    day: (m, n) => {
+      const want = DAYS.indexOf(m[2]!);
+      let ahead = (want - n.getDay() + 7) % 7;
+      if (m[1] === "next" && ahead === 0) ahead = 7;
+      return addDays(n, ahead);
+    },
+  },
 ];
 
+const WEEKDAY = new RegExp(`\\b(?:on )?(?:(?:next|this) )?(?:${DAYS.join("|")})s?\\b`);
 const AMPM = "(a\\.? ?m\\.?|p\\.? ?m\\.?)";
 const PART = "(in the morning|in the afternoon|in the evening|at night|tonight)";
 const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray) => { h: number; min: number; sure: boolean } | null }[] = [
@@ -51,7 +53,7 @@ const TIME_PATTERNS: { re: RegExp; time: (m: RegExpExecArray) => { h: number; mi
     time: (m) => {
       const base = toNumber(m[2]!);
       if (base == null || base < 1 || base > 12) return null;
-      const [h, min] = m[1] === "half past" ? [base, 30] : m[1] === "quarter past" ? [base, 15] : [base - 1 || 12, 45];
+      const [h, min] = m[1] === "half past" ? [base, 30] : m[1] === "quarter past" ? [base, 15] : [base, -15];
       return withMeridiem(h, min, m[3], m[4]);
     },
   },
@@ -114,8 +116,17 @@ export function parseWhen(text: string, nowMs: number): When | null {
     if (time) break;
   }
   if (!time) return null;
-  if (!time.sure && /tonight|evening|night|afternoon/.test(dayWord) && time.h < 12) time = { ...time, h: time.h + 12, sure: true };
-  if (!time.sure && /morning/.test(dayWord)) time = { ...time, sure: true };
+  if (!day || !WEEKDAY.test(dayWord)) {
+    const wd = WEEKDAY.exec(s);
+    if (wd && day && !overlaps(spans, wd.index, wd.index + wd[0].length)) spans.push([wd.index, wd.index + wd[0].length]);
+  }
+  if (!time.sure) {
+    // A bare hour: the day's own words decide morning or evening before the usual guess does.
+    const h = time.h === 12 ? 12 : time.h;
+    if (/tonight|evening|night|afternoon/.test(dayWord)) time = { ...time, h: (h % 12) + 12, sure: true };
+    else if (/morning/.test(dayWord)) time = { ...time, h, sure: true };
+    else time = { ...time, h: h === 12 ? 12 : h <= PM_UNTIL ? h + 12 : h };
+  }
   const base = day ?? startOfDay(now);
   let at = atTime(base, time.h, time.min);
   if (!day && at <= nowMs) {
@@ -169,7 +180,7 @@ function atTime(day: Date, h: number, min: number): number {
 function withMeridiem(h: number, min: number, ampm: string | undefined, part: string | undefined): { h: number; min: number; sure: boolean } | null {
   if (h < 1 || h > 12) return h === 0 && !ampm ? { h: 0, min, sure: true } : null;
   const pm = ampm ? ampm.startsWith("p") : part ? !/morning/.test(part) : null;
-  if (pm == null) return { h: h === 12 ? 12 : h <= PM_UNTIL ? h + 12 : h, min, sure: false };
+  if (pm == null) return { h, min, sure: false };
   return { h: pm ? (h % 12) + 12 : h % 12, min, sure: true };
 }
 

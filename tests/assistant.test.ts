@@ -44,6 +44,12 @@ describe("Talk: planner, phone and town events", () => {
     expect(await t.hear("cancel my dentist appointment")).toBe("Removed dentist, 3 PM.");
   });
 
+  it("keeps the minutes and dates people say", async () => {
+    const t = setup();
+    expect(await t.hear("remind me dentist tomorrow at 3:30 at Sanford")).toContain("tomorrow at 3:30 PM");
+    expect(await t.hear("remind me haircut on 12/5 at 3")).toContain("Saturday at 3 PM");
+  });
+
   it("finds a business, calls the first one, saves it and takes me there", async () => {
     const t = setup();
     expect(await t.hear("find a plumber near me")).toContain("I found 3 places");
@@ -118,6 +124,11 @@ describe("Talk: planner, phone and town events", () => {
     t.c.t = new Date(2026, 11, 2, 14, 43).getTime();
     expect(await t.a.tick(CAR)).toEqual(["Time to leave for dentist at 3 PM. Sanford Medical Center Fargo is 12 minutes away. Say take me there."]);
     expect(await t.hear("take me there")).toMatch(/^Starting directions to Sanford Medical Center Fargo/);
+  });
+
+  it.each(["what can you do", "lil puppa help", "how does this work", "who are you"])("explains itself on %s", async (q) => {
+    const t = setup();
+    expect(await t.hear(q)).toMatch(/^Hello, I'm Lil Puppa, your driving helper/);
   });
 
   it("still navigates like before", async () => {
