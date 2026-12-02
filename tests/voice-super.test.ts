@@ -192,7 +192,7 @@ describe("Voice Super Test Suite: typing", () => {
     expect(typedForMap(typed, false)).toBe(false);
   });
 
-  it.each(["my dog is called Max and I love tacos", "my wife's name is Sarah", "I like spicy food"])("typed %s is talk when a brain can answer", (typed) => {
+  it.each(["my dog is called Max and I love tacos", "my wife's name is Sarah", "I like spicy food", "my son Leo plays hockey", "my mom works at Sanford"])("typed %s is talk when a brain can answer", (typed) => {
     expect(typedForMap(typed, true)).toBe(false);
   });
 
