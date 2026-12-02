@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { destination, FARGO_MOORHEAD } from "../src/core/geo";
 import { Navigator, type Chat } from "../src/core/navigator";
 import { MemoryStorage, ReportStore } from "../src/core/reports";
-import { parseCommand, typedPlace } from "../src/core/voice";
+import { parseCommand, typedForMap, typedPlace } from "../src/core/voice";
 import type { BrainReply } from "../src/core/conversation";
 import { FakeRouter } from "./fakes";
 
@@ -178,6 +178,19 @@ describe("Voice Super Test Suite: typing", () => {
     await t.nav.run(parseCommand("oil change please"), true);
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((q) => !/please/i.test(q))).toBe(true);
+  });
+
+  it.each(["remember that my wife's name is Sarah", "what do you remember about me", "forget that my dog is Max", "bring back my memories"])(
+    "typed %s goes to memory, even with no brain to talk to",
+    (typed) => {
+      expect(typedForMap(typed, false)).toBe(false);
+    },
+  );
+
+  it("a typed question goes to the map only when no brain can answer", () => {
+    expect(typedForMap("who wrote the hobbit", true)).toBe(false);
+    expect(typedForMap("who wrote the hobbit", false)).toBe(true);
+    expect(typedForMap("Hornbacher's", true)).toBe(true);
   });
 
   it.each(["call mom", "find a tire shop", "take me to Hornbacher's"])("typed %s is a command", (typed) => {

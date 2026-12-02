@@ -1,4 +1,6 @@
 /** What the driver said, turned into one command. Wording for police is always "the hoe cakes". */
+import { parseMemoryRequest } from "./memory";
+
 // "I need a tire shop": a place, unless it answers "did you book anything?" ("I need a follow-up Friday at 3").
 const NEED = /^(?:i need|i'm looking for|im looking for|i am looking for|looking for|we need|i want|i'm hungry for|im hungry for)(?: to find)? ((?:a|an|some|the nearest|the closest|a good|the best|a cheap) .+)$/;
 
@@ -78,6 +80,14 @@ export function request(heard: string): string {
 /** Typed text that is a place to go: a short guessed name or address goes straight to the map, not the conversation. */
 export function typedPlace(cmd: Command): cmd is Extract<Command, { kind: "unknown" | "navigate" }> {
   return cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed === true);
+}
+
+/** Typed text that is a question rather than a place, which the conversation answers when a brain is reachable. */
+const TYPED_QUESTION = /\?\s*$|^(?:what|what's|why|who|who's|when|how|is|are|can|could|would|will|tell|do|does|did|explain|hi|hello|hey)\b/i;
+
+/** Where-box text that goes straight to the map; memory requests and (with a brain) questions go to Talk instead. */
+export function typedForMap(text: string, canTalk: boolean): boolean {
+  return typedPlace(parseCommand(text)) && !parseMemoryRequest(text) && !(canTalk && TYPED_QUESTION.test(text));
 }
 
 export function parseCommand(heard: string): Command {

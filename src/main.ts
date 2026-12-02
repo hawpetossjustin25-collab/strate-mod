@@ -13,7 +13,7 @@ import { DowntownFargoSource, SeatGeekSource, TicketmasterSource, TownEvents, ty
 import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
-import { parseCommand, typedPlace } from "./core/voice";
+import { parseCommand, typedForMap } from "./core/voice";
 import { brainCheck, Conversation, GeminiBrain, JarvisBrain, parseJarvisLink } from "./core/conversation";
 import { LongMemory, memoryCheck } from "./core/memory";
 import { sayTime, startOfDay } from "./core/when";
@@ -38,8 +38,6 @@ const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | unde
 const GEMINI_KEY = (import.meta.env.VITE_GEMINI_KEY as string | undefined) ?? "";
 const SEATGEEK_CLIENT_ID = (import.meta.env.VITE_SEATGEEK_CLIENT_ID as string | undefined) ?? "";
 const TICK_EVERY_MS = 60_000;
-/** Typed text is a place to go unless it reads like a question, which Talk's conversation answers instead. */
-const TYPED_QUESTION = /\?\s*$|^(?:what|what's|why|who|who's|when|how|is|are|can|could|would|will|tell|do|does|did|explain|hi|hello|hey)\b/i;
 const ROUND_EVERY_MS = 5_000;
 const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -343,7 +341,7 @@ function start(router: TomTomRouter): void {
     if (parseJarvisLink(place)) {
       input.value = "";
       void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
-    } else if (typedPlace(parseCommand(place)) && !(chat.available() && TYPED_QUESTION.test(place))) {
+    } else if (typedForMap(place, chat.available())) {
       void nav.run(parseCommand(place), true);
     } else {
       input.value = "";
