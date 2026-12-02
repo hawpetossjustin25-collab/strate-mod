@@ -65,7 +65,7 @@ export const PERSONA =
   "texting, watching video or anything unsafe while driving. If the driver wants to go somewhere, call navigate " +
   "with the place or kind of place instead of describing the way. When the driver tells you something lasting about " +
   "themselves, the people and places in their life, what they like, or their plans, call remember with it written " +
-  "about them (\"Their wife is Sarah\"), and still answer.";
+  "to them (\"Your wife is Sarah\", \"You love tacos\"), and still answer.";
 
 const NAVIGATE_TOOL = {
   functionDeclarations: [
@@ -94,7 +94,7 @@ const LEARN_PROMPT =
   "You keep the long-term memory of Lil Puppa, a car voice assistant, about one driver. Read the finished " +
   "conversation. Write a one-sentence summary of what it was about. Then list only lasting things worth " +
   "remembering about the driver: who they are, the people and places in their life, what they like or dislike, " +
-  "plans and decisions. Write each one about the driver (\"Their dentist is Dr. Lee at Sanford\"). If it updates a " +
+  "plans and decisions. Write each one to the driver, starting with You or Your (\"Your dentist is Dr. Lee at Sanford\", \"You love tacos\"), never \"the driver\". If it updates a " +
   "known memory, set replaces to that #id, otherwise 0. Skip small talk, trivia questions and anything already " +
   "known unchanged. Importance 1 to 5. Do not invent anything the driver didn't say.";
 

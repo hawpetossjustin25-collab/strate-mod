@@ -42,6 +42,7 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
     const texts = memory.all().map((m) => m.text).join(" | ");
     expect(texts).toMatch(/Sarah/);
     expect(texts).toMatch(/Lee/);
+    expect(texts).not.toMatch(/the driver/i);
     expect(memory.recentSummaries()).toHaveLength(1);
     const later = new Conversation([gemini], kv, () => "", Date.now, new LongMemory(kv));
     const r = await later.ask("What's my wife's name?");
