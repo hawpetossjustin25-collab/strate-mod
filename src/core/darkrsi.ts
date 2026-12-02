@@ -259,7 +259,7 @@ export class DarkRsi {
       stats.tries++;
       let applied = true;
       try {
-        await r.apply();
+        await this.bounded(r.apply(), "The repair");
       } catch (e) {
         applied = false;
         this.log({ check: c.id, event: "undone", repair: r.id, detail: `The repair itself failed: ${message(e)}` });
@@ -278,7 +278,7 @@ export class DarkRsi {
         }
         const why = again.ok ? `It broke ${broke.join(", ")}.` : `Still failing: ${again.detail}`;
         try {
-          await r.undo?.();
+          if (r.undo) await this.bounded(r.undo(), "Undo");
         } catch (e) {
           this.log({ check: c.id, event: "undone", repair: r.id, detail: `Undo failed: ${message(e)}` });
         }
@@ -289,6 +289,21 @@ export class DarkRsi {
     this.set(c, "blocked", `${failed.detail} No repair worked.`);
     this.log({ check: c.id, event: "blocked", detail: `All ${candidates.length} repairs were tried and undone.` });
     return null;
+  }
+
+  /** A repair or undo that never finishes would hold up every later round, so it counts as failed after the timeout. */
+  private async bounded(work: Promise<void>, what: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`${what} didn't finish in ${Math.round(this.timeoutMs / 1000)} s.`)), this.timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async exec(c: Check): Promise<CheckResult> {

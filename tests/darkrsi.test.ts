@@ -159,6 +159,25 @@ describe("DarkRsi", () => {
     expect(rsi.states().find((s) => s.id === "off")?.status).toBe("skipped");
   });
 
+  it("gives up on a repair that never finishes, so later rounds still run", async () => {
+    const gps = { ok: false };
+    const rsi = new DarkRsi(
+      [flag("gps", gps)],
+      [
+        { id: "stuck", fixes: "gps", title: "stuck", apply: () => new Promise(() => undefined) },
+        { id: "works", fixes: "gps", title: "works", apply: async () => void (gps.ok = true) },
+      ],
+      new MemKV(),
+      { timeoutMs: 20 },
+    );
+    expect((await rsi.round()).repaired).toEqual(["gps"]);
+    expect(rsi.journal.find((j) => j.repair === "stuck" && j.event === "undone")?.detail).toContain("didn't finish");
+    gps.ok = false;
+    const stuckOnly = new DarkRsi([flag("gps", gps)], [{ id: "stuck", fixes: "gps", title: "stuck", apply: () => new Promise(() => undefined) }], new MemKV(), { timeoutMs: 20 });
+    expect((await stuckOnly.round()).blocked).toEqual(["gps"]);
+    expect((await stuckOnly.round(true)).ran).toEqual(["gps"]);
+  });
+
   it("answers a spoken self test in one sentence", async () => {
     const map = { ok: false };
     const rsi = new DarkRsi([flag("gps", { ok: true }), flag("map", map, { area: "map", title: "Map" })], [], new MemKV());
