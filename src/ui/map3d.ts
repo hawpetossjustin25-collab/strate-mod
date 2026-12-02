@@ -48,6 +48,8 @@ export class GodsEyeMap {
       fullscreenButton: false,
       infoBox: false,
       selectionIndicator: false,
+      // Multisampling leaves the globe black on some phone GPUs (and the emulator), and costs battery.
+      msaaSamples: 1,
     });
     this.viewer.scene.globe.enableLighting = false;
     this.viewer.scene.renderError.addEventListener((_scene, err) => {
