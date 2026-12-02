@@ -118,6 +118,8 @@ export function parseCommand(heard: string): Command {
   }
   if (/\b(?:self[ -]?test|system check|health check|test yourself|dark rsi|diagnostics?)\b/.test(s)) return { kind: "selfTest" };
   const req = s.replace(FILLER, "").replace(TRAILING, "").trim();
+  // "Bring back my memories", "erase my memories": for memory, which Talk handles, never a place.
+  if (parseMemoryRequest(req)) return { kind: "unknown", heard };
   if (/^(?:stop|cancel|end|quit|exit)(?: the| my)? (?:navigation|directions|route|navigating|trip)$|^(?:stop|cancel)$/.test(req)) {
     return { kind: "stop" };
   }

@@ -254,11 +254,10 @@ describe("memory requests", () => {
     expect(parseMemoryRequest(said)).toBeNull();
   });
 
-  it.each(["remember my favorite food is tacos", "forget that my wife is Sarah", "forget everything you know about me", "my wife's name is Sarah", "I like tacos"])(
+  it.each(["remember my favorite food is tacos", "forget that my wife is Sarah", "forget everything you know about me", "my wife's name is Sarah", "I like tacos", "bring back my memories", "erase my memories", "Hey Lil Puppa, bring back my memories please"])(
     "'%s' is never searched on the map",
     (said) => {
-      const c = parseCommand(said);
-      expect(c.kind === "navigate" && c.guessed).toBe(false);
+      expect(parseCommand(said).kind).toBe("unknown");
     },
   );
 
