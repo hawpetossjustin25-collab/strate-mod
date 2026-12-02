@@ -62,6 +62,13 @@ describe("parseWhen", () => {
     expect(withoutWhen("dentist friday december 11 at 3", w)).toBe("dentist");
   });
 
+  it("reads a numbered street as a place, not a date", () => {
+    const text = "dentist friday at 3 at the 13th avenue clinic";
+    const w = parseWhen(text, NOW)!;
+    expect(w.at).toBe(at(11, 4, 15));
+    expect(withoutWhen(text, w)).toBe("dentist at the 13th avenue clinic");
+  });
+
   it.each(CASES)("%s", (text, want) => {
     expect(parseWhen(text, NOW)?.at).toBe(want);
   });

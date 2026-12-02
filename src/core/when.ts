@@ -17,6 +17,8 @@ export interface When {
 }
 
 const ORD = "(?:st|nd|rd|th)?";
+/** "The 13th Avenue clinic" is a street, not the 13th. */
+const STREET = "avenue|ave|street|st|road|rd|drive|dr|place|pl|lane|ln|way|boulevard|blvd|court|ct|parkway|pkwy|circle|cir|highway|hwy";
 /** Dates before weekdays, so "Friday December 11" means December 11. */
 const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date | null }[] = [
   { re: /\b(?:the )?day after tomorrow\b/, day: (_m, n) => addDays(n, 2) },
@@ -27,7 +29,7 @@ const DAY_PATTERNS: { re: RegExp; day: (m: RegExpExecArray, now: Date) => Date |
     day: (m, n) => monthDay(n, MONTH_SHORT.indexOf(m[1]!.slice(0, 3)), Number(m[2])),
   },
   {
-    re: new RegExp(`\\b(?:on )?the (\\d{1,2})${ORD}(?: of (${MONTHS.join("|")}))?\\b`),
+    re: new RegExp(`\\b(?:on )?the (\\d{1,2})${ORD}(?: of (${MONTHS.join("|")}))?\\b(?! (?:${STREET})\\b)`),
     day: (m, n) => monthDay(n, m[2] ? MONTHS.indexOf(m[2]) : n.getMonth(), Number(m[1]), !m[2]),
   },
   { re: /\b(?:on )?(\d{1,2})\/(\d{1,2})\b/, day: (m, n) => monthDay(n, Number(m[1]) - 1, Number(m[2])) },
