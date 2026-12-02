@@ -102,6 +102,9 @@ describe("Talk: planner, phone and town events", () => {
     expect(await t.hear("call the second one")).toBe("Calling Fargo Plumbing & Heating, 2 Main Ave.");
     expect(await t.hear("save that number")).toBe("Saved Fargo Plumbing & Heating to your Google contacts.");
     expect(await t.hear("take me there")).toMatch(/^Starting directions to Fargo Plumbing & Heating/);
+    await t.hear("call the first one");
+    expect(await t.hear("call fargo plumbing & heating")).toBe("Calling Fargo Plumbing & Heating, 2 Main Ave.");
+    expect(await t.hear("save that number")).toBe("Saved Fargo Plumbing & Heating to your Google contacts.");
   });
 
   it("doesn't ask after a short call", async () => {
