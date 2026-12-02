@@ -2,7 +2,7 @@
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import type { Fix, Speaker } from "./core/navigator";
 import type { ReportStorage } from "./core/reports";
@@ -29,17 +29,47 @@ export async function watchGps(onFix: (f: Fix) => void, onError: (msg: string) =
   );
 }
 
+/**
+ * fetch for public feeds without CORS headers (adsb.lol, Overpass). On the phone it goes through native HTTP;
+ * only these calls do, so the map's tile loading keeps using the WebView.
+ */
+export const feedFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+  if (!native) return fetch(url, init);
+  const headers = Object.fromEntries(new Headers(init?.headers).entries());
+  const res = await CapacitorHttp.request({
+    url,
+    method: init?.method ?? "GET",
+    headers,
+    data: typeof init?.body === "string" ? init.body : undefined,
+    responseType: "text",
+  });
+  const text = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
+  return new Response(text, { status: res.status });
+};
+
+/** Speaks one line at a time; `duck` wraps each line so music can turn down while it plays. */
 export class PhoneSpeaker implements Speaker {
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly duck: (talk: () => Promise<void>) => Promise<void> = (t) => t()) {}
+
   say(text: string): void {
-    if (native) {
-      void TextToSpeech.stop()
-        .then(() => TextToSpeech.speak({ text, lang: "en-US", rate: 1.0, category: "playback" }))
-        .catch(() => undefined);
-    } else if ("speechSynthesis" in window) {
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-    }
+    this.queue = this.queue.then(() => this.duck(() => speakNow(text))).catch(() => undefined);
   }
+}
+
+async function speakNow(text: string): Promise<void> {
+  if (native) {
+    await TextToSpeech.speak({ text, lang: "en-US", rate: 1.0, category: "playback" });
+    return;
+  }
+  if (!("speechSynthesis" in window)) return;
+  await new Promise<void>((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+    speechSynthesis.speak(u);
+  });
 }
 
 /** Listens once and returns what was said, or null. */

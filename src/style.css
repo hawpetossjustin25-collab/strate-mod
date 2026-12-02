@@ -10,6 +10,12 @@ html, body { margin: 0; height: 100%; background: #0b0f14; color: #e8eef5; overf
 .chip { background: rgba(11, 15, 20, 0.85); padding: 4px 10px; border-radius: 999px; font-size: 13px; }
 .chip.hc { background: rgba(170, 30, 30, 0.9); }
 #where { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 84px); }
+#radio { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 146px); display: flex; gap: 6px;
+  align-items: center; background: rgba(11, 15, 20, 0.85); border-radius: 12px; padding: 6px 8px; }
+#radio button { border: 0; border-radius: 8px; background: #1d2633; color: inherit; font-size: 15px; padding: 8px 10px; }
+#radio-play { min-width: 64px; }
+#radio-name { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#radio-vol { width: 90px; }
 #dest { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px 14px; border-radius: 12px; border: 0;
   background: rgba(23, 30, 40, 0.95); color: inherit; }
 #bar { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 12px); display: flex; gap: 8px; }

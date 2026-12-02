@@ -24,7 +24,7 @@ export class GodsEyeMap {
   private dynamic: Entity[] = [];
   private followed = false;
 
-  constructor(container: HTMLElement, tomtomKey: string) {
+  constructor(container: HTMLElement, tomtomKey: string, onRenderError?: (msg: string) => void) {
     const base = tomtomKey
       ? new ImageryLayer(
           new UrlTemplateImageryProvider({
@@ -50,6 +50,11 @@ export class GodsEyeMap {
       selectionIndicator: false,
     });
     this.viewer.scene.globe.enableLighting = false;
+    this.viewer.scene.renderError.addEventListener((_scene, err) => {
+      const e = err as { name?: string; message?: string; stack?: string };
+      console.error(`map render error: ${e?.name ?? ""} ${e?.message ?? String(err)} ${e?.stack ?? ""}`);
+      onRenderError?.(e?.message ?? String(err));
+    });
     this.car = this.viewer.entities.add({
       position: Cartesian3.fromDegrees(0, 0),
       point: { pixelSize: 18, color: Color.fromCssColorString("#1f6feb"), outlineColor: Color.WHITE, outlineWidth: 3, heightReference: HeightReference.CLAMP_TO_GROUND },

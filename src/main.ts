@@ -1,9 +1,10 @@
 import { distanceM } from "./core/geo";
 import { Navigator, NEARBY_M } from "./core/navigator";
 import { ReportStore } from "./core/reports";
+import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
 import { TomTomRouter } from "./core/tomtom";
-import { keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, watchGps } from "./platform";
+import { feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, watchGps } from "./platform";
 import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
@@ -11,7 +12,12 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 const status = $("status");
 const sayBox = $("say");
-const speaker = new PhoneSpeaker();
+const radio = new Radio($<HTMLAudioElement>("radio-audio"), {
+  get: (k) => localStorage.getItem(k),
+  set: (k, v) => localStorage.setItem(k, v),
+});
+const speaker = new PhoneSpeaker((talk) => radio.whileSpeaking(talk));
+setUpRadio();
 const store = new ReportStore(localReportStorage("strate-mod.reports"));
 const map = new GodsEyeMap($("map"), KEY);
 
@@ -55,7 +61,7 @@ function start(router: TomTomRouter): void {
       if (stale) {
         aroundAt = fix.at;
         aroundTime = Date.now();
-        void loadSurroundings(fix.at, { ...DEFAULT_SOURCES, tomtomKey: KEY }).then((s) => {
+        void loadSurroundings(fix.at, { ...DEFAULT_SOURCES, tomtomKey: KEY }, feedFetch).then((s) => {
           around = s;
           $("cnt-cam").textContent = `cameras ${s.cameras.length}`;
           $("cnt-ac").textContent = `aircraft ${s.aircraft.length}`;
@@ -98,4 +104,21 @@ function start(router: TomTomRouter): void {
     const car = nav.state.car;
     if (car) $("cnt-hc").textContent = `the hoe cakes ${store.within(car, NEARBY_M).length}`;
   }, 30_000);
+}
+
+function setUpRadio(): void {
+  const play = $<HTMLButtonElement>("radio-play");
+  const name = $("radio-name");
+  const vol = $<HTMLInputElement>("radio-vol");
+  const show = () => {
+    play.textContent = radio.playing ? "Stop" : "Play";
+    name.textContent = `${radio.station.name} · ${radio.station.dial}`;
+    vol.value = String(radio.volume);
+  };
+  radio.onChange(show);
+  show();
+  play.addEventListener("click", () => void radio.toggle());
+  $("radio-prev").addEventListener("click", () => void radio.previous());
+  $("radio-next").addEventListener("click", () => void radio.next());
+  vol.addEventListener("input", () => radio.setVolume(Number(vol.value)));
 }

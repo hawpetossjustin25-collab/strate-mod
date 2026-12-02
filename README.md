@@ -21,6 +21,9 @@ built in. It's its own app, separate from Jarvis.
 - **God's Eye View:** a tilted 3D map that follows the car with a 2-mile ring showing reports, public ALPR
   camera locations from OpenStreetMap (God's Eye View's own query and parser, in `vendor/gods-eye-view`),
   aircraft overhead (adsb.lol) and TomTom traffic incidents.
+- **Atlanta radio:** V-103, Hot 107.9 and Majic 107.5/97.5 (the same stations as the Atlanta Radio app) play in
+  the background. The music fades to 15% whenever Strate Mod speaks and comes back after, so you never miss a
+  direction or a hoe cakes warning. Station and volume are remembered.
 
 Not included on purpose: police radio (Minnesota statute 299C.37 bans scanners in cars) and tracking people.
 
@@ -35,6 +38,7 @@ src/core/      plain TypeScript, no phone APIs, fully tested
   guidance.ts    rerouting with directions on, ways around in free drive
   navigator.ts   ties GPS fixes, driving detection, turns, arrival, reports and speech together
   surroundings.ts God's Eye View layers within 2 miles
+  radio.ts       Atlanta radio stations, stream fallback, turning music down while speaking
 src/platform.ts  GPS, speech recognition, text to speech, screen on (Capacitor plugins)
 src/ui/map3d.ts  Cesium 3D map
 vendor/gods-eye-view/  unmodified God's Eye View files, MIT
