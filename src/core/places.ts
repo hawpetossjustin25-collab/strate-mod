@@ -48,16 +48,20 @@ export function resolvePlace(spoken: string): PlaceQuery {
   return { query: s.replace(/^(?:the|a|an) /, "").trim() || spoken.trim(), nearest };
 }
 
-/** Orders search results: a named place beats a bare street address for a name search, and "nearest" goes by distance. */
+/**
+ * Orders search results: for a name search, a named place or a street or city that matches every word asked for
+ * beats a bare address that doesn't, and "nearest" goes by distance.
+ */
 export function rankPlaces(found: readonly Place[], q: PlaceQuery, car: LatLon, isPoi: (p: Place) => boolean): Place[] {
   const byName = !/\d/.test(q.query);
+  const asked = words(q.query);
   return found
-    .map((p, i) => ({ p, i, d: distanceM(car, p.at), poi: isPoi(p) }))
+    .map((p, i) => ({ p, i, d: distanceM(car, p.at), poi: isPoi(p) || (asked.length > 0 && hasAll(p, asked)) }))
     .sort((a, b) => (byName ? Number(b.poi) - Number(a.poi) : 0) || (q.nearest ? a.d - b.d : a.i - b.i))
     .map((x) => x.p);
 }
 
-const IGNORED_WORDS = new Set(["the", "and", "ave", "avenue", "st", "street", "dr", "drive", "rd", "road", "blvd", "n", "s", "e", "w", "fargo", "moorhead", "nd", "mn"]);
+const IGNORED_WORDS = new Set(["the", "and", "ave", "avenue", "st", "street", "dr", "drive", "rd", "road", "blvd", "n", "s", "e", "w", "fargo", "moorhead", "nd", "mn", "north", "dakota", "minnesota"]);
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(" ").filter((w) => w.length > 1 && !IGNORED_WORDS.has(w));
 
 /**
@@ -65,10 +69,18 @@ const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split("
  * address for a name search must share a real word with it ("Main Ave" for "main avenue"), or it is a sound-alike.
  */
 export function plausible(p: Place, q: PlaceQuery, isPoi: (p: Place) => boolean): boolean {
-  if (/\d/.test(q.query) || isPoi(p)) return true;
-  const have = new Set([...words(p.name), ...words(p.address)]);
-  return words(q.query).some((w) => have.has(w));
+  const asked = words(q.query);
+  // A city alone ("Fargo") has nothing left to compare once city names are ignored.
+  if (/\d/.test(q.query) || isPoi(p) || !asked.length) return true;
+  const have = placeWords(p);
+  return asked.some((w) => have.has(w));
 }
+
+const placeWords = (p: Place) => new Set([...words(p.name), ...words(p.address)]);
+const hasAll = (p: Place, asked: readonly string[]) => {
+  const have = placeWords(p);
+  return asked.every((w) => have.has(w));
+};
 
 const HOME = /^(?:my )?(?:home|house|place|work|job)$/;
 export const isSavedPlaceWord = (place: string) => HOME.test(place.trim().toLowerCase());

@@ -180,6 +180,20 @@ describe("Talk: hearing where to go", () => {
 });
 
 describe("Talk: ranking what TomTom finds", () => {
+  const isPoi = (p: Place) => p.poi !== false;
+  it("goes to a city asked for by name", () => {
+    const city: Place = { name: "Fargo", address: "Fargo, ND", at: FARGO_MOORHEAD, poi: false };
+    expect(plausible(city, resolvePlace("fargo"), isPoi)).toBe(true);
+    const moorhead: Place = { name: "Moorhead", address: "Moorhead, MN", at: FARGO_MOORHEAD, poi: false };
+    expect(plausible(moorhead, resolvePlace("moorhead minnesota"), isPoi)).toBe(true);
+  });
+  it("keeps TomTom's exact street ahead of businesses on that street", () => {
+    const street: Place = { name: "Main Ave", address: "Main Ave, Fargo, ND", at: FARGO_MOORHEAD, poi: false };
+    const shop: Place = { name: "Main Ave Liquors", address: "1 Main Ave, Fargo, ND", at: FARGO_MOORHEAD, poi: true };
+    const other: Place = { name: "Horn Ave", address: "Horn Ave, Moorhead, MN", at: FARGO_MOORHEAD, poi: false };
+    expect(rankPlaces([street, shop], resolvePlace("main avenue"), FARGO_MOORHEAD, isPoi)[0]).toBe(street);
+    expect(rankPlaces([other, shop], resolvePlace("main avenue"), FARGO_MOORHEAD, isPoi)[0]).toBe(shop);
+  });
   it("drops a sound-alike street for a name search but keeps a real street match", () => {
     const horn: Place = { name: "Horn Ave", address: "Horn Ave, Moorhead, MN", at: FARGO_MOORHEAD, poi: false };
     const main: Place = { name: "Main Ave", address: "Main Ave, Moorhead, MN", at: FARGO_MOORHEAD, poi: false };
