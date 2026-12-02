@@ -48,11 +48,12 @@ public class PhonePlugin extends Plugin {
     }
 
     /** Called by TextListener for every new text. Kept until the app's code is listening. */
-    static void text(String app, String from, String body, long at) {
+    static void text(String app, String appName, String from, String body, long at) {
         PhonePlugin p = current;
         if (p == null) return;
         JSObject o = new JSObject();
         o.put("app", app);
+        o.put("appName", appName);
         o.put("from", from);
         o.put("text", body);
         o.put("at", at);

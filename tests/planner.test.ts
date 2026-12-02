@@ -157,6 +157,17 @@ describe("Planner", () => {
     expect(p.remove("haircut")).toBe("I don't have an appointment called haircut.");
   });
 
+  it("removes exactly the one picked when two have the same name", async () => {
+    const { now } = clock();
+    const p = new Planner(new AssistRouter(), memoryKv(), null, now);
+    await p.add("dentist tomorrow at 3", CAR);
+    await p.add("dentist friday at 3", CAR);
+    const [, later] = p.list(START, at(9, 0));
+    expect(p.removeId(later!.id)).toBe("Removed dentist, Friday at 3 PM.");
+    expect(p.list(START, at(9, 0)).map((a) => a.start)).toEqual([at(3, 15)]);
+    expect(p.removeId(later!.id)).toBe("That appointment is already gone.");
+  });
+
   it("starts empty when the saved planner is damaged", () => {
     const kv = memoryKv();
     kv.set("strate-mod.planner", "{not json");

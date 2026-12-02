@@ -156,10 +156,20 @@ export class Planner {
       const onPhone = this.phone.some((p) => keyWords(p.title).some((w) => words.includes(w)));
       return onPhone ? "That one is in your phone's calendar. Remove it there." : `I don't have an appointment called ${what}.`;
     }
-    this.saved.items = this.saved.items.filter((a) => a !== hit.a);
-    delete this.saved.said[hit.a.id];
+    return this.drop(hit.a);
+  }
+
+  /** Removes the exact planner appointment, for the Remove button. */
+  removeId(id: string): string {
+    const a = this.saved.items.find((x) => x.id === id);
+    return a ? this.drop(a) : "That appointment is already gone.";
+  }
+
+  private drop(a: Appointment): string {
+    this.saved.items = this.saved.items.filter((x) => x !== a);
+    delete this.saved.said[a.id];
     this.persist();
-    return `Removed ${hit.a.title}, ${sayTime(hit.a.start, now)}.`;
+    return `Removed ${a.title}, ${sayTime(a.start, this.now())}.`;
   }
 
   /** What's on a day: 0 today (only what's still ahead), 1 tomorrow. */

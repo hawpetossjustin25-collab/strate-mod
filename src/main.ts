@@ -357,7 +357,7 @@ function setUpPlanner(planner: Planner, events: TownEvents, nav: Navigator, assi
             text.textContent = `${sayTime(a.start, now)}: ${a.title}${a.spot ? ` at ${a.spot.name}` : a.place ? ` at ${a.place}` : ""}`;
             li.append(text);
             if (a.spot) li.append(button("Go", () => void nav.navigateToPlace(a.spot!)));
-            if (a.source === "planner") li.append(button("Remove", () => void nav.deliver({ say: planner.remove(a.title) })));
+            if (a.source === "planner") li.append(button("Remove", () => void nav.deliver({ say: planner.removeId(a.id) })));
             else li.append(Object.assign(document.createElement("small"), { textContent: "phone calendar" }));
             return li;
           })
@@ -377,11 +377,8 @@ function setUpPlanner(planner: Planner, events: TownEvents, nav: Navigator, assi
           ? found.slice(0, 20).map((e) => {
               const li = document.createElement("li");
               li.append(Object.assign(document.createElement("span"), { textContent: `${sayTime(e.start, Date.now())}: ${e.name}${e.venue ? ` at ${e.venue}` : ""}` }));
-              li.append(
-                button("Add", () =>
-                  void planner.addParsed({ title: e.name, start: Math.max(e.start, Date.now() + 60_000), place: e.venue }, nav.state.car).then((r) => nav.deliver({ say: r.say })),
-                ),
-              );
+              if (e.start <= Date.now()) li.append(Object.assign(document.createElement("small"), { textContent: "on now" }));
+              else li.append(button("Add", () => void planner.addParsed({ title: e.name, start: e.start, place: e.venue }, nav.state.car).then((r) => nav.deliver({ say: r.say }))));
               return li;
             })
           : [Object.assign(document.createElement("li"), { textContent: events.errors.length ? "Couldn't reach the event listings." : "Nothing listed this week." })]),

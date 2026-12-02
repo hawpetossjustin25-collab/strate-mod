@@ -7,7 +7,7 @@ import type { IncomingText, PhoneHelper, TextAppointment } from "./phone";
 import type { Planner } from "./planner";
 import type { Place } from "./tomtom";
 import type { Command } from "./voice";
-import { parseWhen } from "./when";
+import { parseWhen, sayTime } from "./when";
 
 export interface AssistResult {
   say: string;
@@ -48,6 +48,7 @@ export class Assistant {
           const i = /the (\w+) one/.exec(cmd.text)?.[1];
           const e = this.events.pick(i ? ORDINAL[i] ?? 0 : 0);
           if (!e) return { say: "Ask what's going on in town first." };
+          if (e.start <= this.now()) return { say: `${e.name} is already going on${e.end ? `, until ${sayTime(e.end, this.now())}` : ""}. Say take me there to go now.` };
           const r = await this.planner.addParsed({ title: e.name, start: e.start, place: e.venue }, car);
           return { say: r.say };
         }

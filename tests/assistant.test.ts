@@ -115,6 +115,15 @@ describe("Talk: planner, phone and town events", () => {
     expect(await t.hear("take me to the first one")).toMatch(/^Starting directions to FARGODOME/);
   });
 
+  it("doesn't make up a start time for something already going on", async () => {
+    const t = setup();
+    t.c.t = new Date(2026, 11, 2, 18, 0).getTime();
+    await t.hear("what's going on tonight");
+    t.c.t = new Date(2026, 11, 2, 19, 30).getTime();
+    expect(await t.hear("add it to my planner")).toBe("Luke Combs is already going on. Say take me there to go now.");
+    expect(t.cal.created).toEqual([]);
+  });
+
   it("briefs when a drive starts and says time to leave", async () => {
     const t = setup();
     await t.hear("remind me dentist today at 3 at Sanford");

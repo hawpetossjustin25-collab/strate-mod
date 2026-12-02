@@ -1,6 +1,7 @@
 package com.hawpetoss.stratemod;
 
 import android.app.Notification;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
@@ -60,7 +61,16 @@ public class TextListener extends NotificationListenerService {
         if (seen.contains(key)) return;
         seen.addLast(key);
         if (seen.size() > REMEMBER) seen.removeFirst();
-        PhonePlugin.text(sbn.getPackageName(), from, body, sbn.getPostTime());
+        PhonePlugin.text(sbn.getPackageName(), appName(sbn.getPackageName()), from, body, sbn.getPostTime());
+    }
+
+    private String appName(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
     }
 
     private static String str(CharSequence s) {

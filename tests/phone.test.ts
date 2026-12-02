@@ -83,6 +83,28 @@ describe("PhoneHelper", () => {
     expect(phone!.calls).toEqual(["701-555-1000", "218-555-3000", "701-555-2000"]);
   });
 
+  it("asks when two contacts have the same name but different numbers", async () => {
+    const twins = [
+      { id: "a", name: "Mike", phones: [{ number: "701-555-2000", label: "mobile" }] },
+      { id: "b", name: "Mike", phones: [{ number: "218-555-3000", label: "mobile" }] },
+      { id: "c", name: "Mike", phones: [{ number: "701-555-2000", label: "mobile" }] },
+    ];
+    const phone = new FakePhone(twins);
+    const { h } = helper(phone);
+    expect(await h.call("mike", CAR)).toBe("I found Mike ending in 2 0 0 0 and Mike ending in 3 0 0 0. Which one? Say the first one or the second one.");
+    expect(phone.calls).toEqual([]);
+  });
+
+  it("calls the contact, not a business from the last search with the same name in it", async () => {
+    const router = new AssistRouter({ mike: [{ name: "Mike's Automotive", address: "1 Main Ave, Fargo, ND", at: { lat: 46.87, lon: -96.78 }, poi: true, phone: "701-555-9999" }] });
+    const phone = new FakePhone([{ id: "1", name: "Mike", phones: [{ number: "701-555-2000", label: "mobile" }] }]);
+    const { h } = helper(phone, router);
+    await h.lookup("mike's automotive", CAR);
+    expect(await h.call("mike", CAR)).toBe("Calling Mike.");
+    expect(await h.call("mike's automotive", CAR)).toContain("Calling Mike's Automotive");
+    expect(phone.calls).toEqual(["701-555-2000", "701-555-9999"]);
+  });
+
   it("calls a business when nobody in contacts matches", async () => {
     const { h, phone } = helper();
     expect(await h.call("hornbacher's", CAR)).toBe("Calling Hornbacher's, 2510 S University Dr.");
@@ -132,6 +154,12 @@ describe("texts", () => {
     expect(h.hearText(text("Your appointment at Sanford is confirmed for Dec 9 at 10:30 AM", "Sanford Clinic")).say).toBe(
       "Text from Sanford Clinic: Your appointment at Sanford is confirmed for Dec 9 at 10:30 AM. That sounds like an appointment, December 9 at 10:30 AM. Want me to add it to your planner?",
     );
+  });
+
+  it("names the app when a message isn't a regular text", () => {
+    const { h } = helper();
+    expect(h.hearText({ app: "com.facebook.orca", appName: "Messenger", from: "Mom", text: "Call me", at: NOW }).say).toBe("Messenger message from Mom: Call me");
+    expect(h.hearText({ app: "com.google.android.apps.messaging", appName: "Messages", from: "Mom", text: "Call me", at: NOW }).say).toBe("Text from Mom: Call me");
   });
 
   it("cuts very long texts", () => {

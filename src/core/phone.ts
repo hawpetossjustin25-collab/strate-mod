@@ -23,6 +23,8 @@ export interface PhonePort {
 
 export interface IncomingText {
   app: string;
+  /** The app's name as the phone shows it, so a message from another app isn't read as a text. */
+  appName?: string;
   from: string;
   text: string;
   at: number;
@@ -36,6 +38,7 @@ export interface TextAppointment {
 }
 
 export const MAX_RESULTS = 3;
+const SMS_APPS = new Set(["com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging"]);
 const MAX_READ_CHARS = 320;
 /** Contact name matches scoring below this are ignored. */
 export const MATCH_MIN = 0.72;
@@ -73,8 +76,6 @@ export class PhoneHelper {
     if (/^(?:a|an|some|any) /.test(who)) return this.lookup(who.replace(/^(?:a|an|some|any) /, ""), car);
     const chosen = this.choices.length ? matchChoices(who, this.choices) : null;
     if (chosen) return this.dial(chosen.name, chosen.number);
-    const fromList = this.found.find((p) => p.phone && sameWords(p.name, who));
-    if (fromList) return this.dial(fromList.name, fromList.phone!);
     if (this.phone) {
       let contacts: Contact[] = [];
       try {
@@ -85,10 +86,14 @@ export class PhoneHelper {
       const hits = matchContacts(who, contacts);
       if (hits.length > 1) {
         this.choices = hits.map((h) => ({ name: h.name, number: h.number }));
-        return `I found ${hits.map((h) => h.name).join(" and ")}. Which one? Say the first one or the second one.`;
+        const same = new Set(hits.map((h) => h.name)).size < hits.length;
+        const said = hits.map((h) => (same ? `${h.name} ending in ${sayNumber(h.number.replace(/\D/g, "").slice(-4))}` : h.name));
+        return `I found ${said.join(" and ")}. Which one? Say the first one or the second one.`;
       }
       if (hits[0]) return this.dial(hits[0].name, hits[0].number);
     }
+    const fromList = this.found.find((p) => p.phone && sameWords(p.name, who));
+    if (fromList) return this.dial(fromList.name, fromList.phone!);
     const found = await this.search(who, car);
     if (typeof found === "string") return `I don't have ${who} in your contacts, and ${lowerFirst(found).replace(/^i /, "I ")}`;
     this.found = found;
@@ -138,7 +143,8 @@ export class PhoneHelper {
     const appointment = appointmentInText(t);
     const ask = appointment ? ` That sounds like an appointment, ${sayTime(appointment.start, this.now())}. Want me to add it to your planner?` : "";
     const end = ask && !/[.!?…]$/.test(body) ? "." : "";
-    return { say: `Text from ${t.from}: ${body}${end}${ask}`, appointment };
+    const what = SMS_APPS.has(t.app) || !t.appName ? "Text" : `${t.appName} message`;
+    return { say: `${what} from ${t.from}: ${body}${end}${ask}`, appointment };
   }
 
   readLast(): string {
@@ -214,7 +220,8 @@ export function matchContacts(said: string, contacts: readonly Contact[]): { nam
     .sort((a, b) => b.score - a.score);
   const top = scored[0];
   if (!top) return [];
-  const ties = scored.filter((x) => top.score - x.score <= TIE && x.c.name !== top.c.name).slice(0, 2);
+  const topNumber = choosePhone(top.c, want);
+  const ties = scored.filter((x) => x.c !== top.c && top.score - x.score <= TIE && choosePhone(x.c, want) !== topNumber).slice(0, 2);
   return [top, ...ties].map(({ c, score }) => ({ name: c.name, number: choosePhone(c, want), score }));
 }
 
