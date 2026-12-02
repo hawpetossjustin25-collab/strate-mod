@@ -244,7 +244,7 @@ function start(router: TomTomRouter): void {
   };
   const jarvis = new JarvisBrain(kv, feedFetch);
   const gemini = new GeminiBrain(GEMINI_KEY, feedFetch, kv);
-  const memory = new LongMemory(kv, gemini.ready() ? (c, known) => gemini.learn(c, known) : null);
+  const memory = new LongMemory(kv, gemini.ready() ? (c, known, forgotten) => gemini.learn(c, known, forgotten) : null);
   const chat = new Conversation([gemini, jarvis], kv, () => {
     const s = nav.state;
     const where = s.car ? `The car is at latitude ${s.car.lat.toFixed(3)}, longitude ${s.car.lon.toFixed(3)}.` : "The car's location isn't known yet.";

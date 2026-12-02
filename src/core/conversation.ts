@@ -185,12 +185,12 @@ export class GeminiBrain implements Brain {
   }
 
   /** The look back over a finished conversation: a one-sentence summary and what's worth keeping long term. */
-  async learn(conversation: readonly Turn[], known: readonly Memory[]): Promise<Learned> {
+  async learn(conversation: readonly Turn[], known: readonly Memory[], forgotten: readonly string[] = []): Promise<Learned> {
     const knownLines = known.slice(-150).map((m) => `#${m.id} [${m.kind}] ${m.text}`).join("\n") || "(none yet)";
     const transcript = conversation.map((t) => `${t.role === "user" ? "Driver" : "Lil Puppa"}: ${t.text}`).join("\n");
     const data = await this.generate({
       systemInstruction: { parts: [{ text: LEARN_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: `Known memories:\n${knownLines}\n\nConversation:\n${transcript}` }] }],
+      contents: [{ role: "user", parts: [{ text: `Known memories:\n${knownLines}\n\nConversation:\n${transcript}${forgetLines(forgotten)}` }] }],
       generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: "application/json", responseSchema: LEARN_SCHEMA },
     });
     const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
@@ -614,4 +614,10 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
       },
     );
   });
+}
+
+/** The driver told it to forget these, so neither the summary nor the memories may say them in any words. */
+function forgetLines(forgotten: readonly string[]): string {
+  if (!forgotten.length) return "";
+  return `\n\nThe driver asked you to forget these. Leave them out of the summary and the memories entirely, in any wording:\n${forgotten.map((f) => `- ${f}`).join("\n")}`;
 }

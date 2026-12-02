@@ -33,7 +33,7 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
   it("keeps what it learns about the driver and uses it in a new conversation", { timeout: 120_000 }, async () => {
     const kv = new Kv();
     const gemini = new GeminiBrain(KEY, (u, i) => fetch(u, i), kv);
-    const memory = new LongMemory(kv, (c, known) => gemini.learn(c, known));
+    const memory = new LongMemory(kv, (c, known, forgotten) => gemini.learn(c, known, forgotten));
     const c = new Conversation([gemini], kv, () => "The car is in Fargo, North Dakota.", Date.now, memory);
     await c.ask("My wife's name is Sarah and my dentist is Dr. Lee at Sanford.");
     await c.ask("Anyway, how many feet are in a mile?");
@@ -52,7 +52,7 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
   it("replaces an old fact when the driver corrects it", { timeout: 120_000 }, async () => {
     const kv = new Kv();
     const gemini = new GeminiBrain(KEY, (u, i) => fetch(u, i), kv);
-    const memory = new LongMemory(kv, (c, known) => gemini.learn(c, known));
+    const memory = new LongMemory(kv, (c, known, forgotten) => gemini.learn(c, known, forgotten));
     const c = new Conversation([gemini], kv, () => "", Date.now, memory);
     c.command("remember that my primary care doctor is Dr. Lee");
     c.forget();
@@ -63,5 +63,19 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
     const texts = memory.all().map((m) => m.text).join(" | ");
     expect(texts).toMatch(/Park/);
     expect(texts).not.toMatch(/Lee/);
+  });
+
+  it("leaves a fact forgotten mid-conversation out of the summary", { timeout: 120_000 }, async () => {
+    const kv = new Kv();
+    const gemini = new GeminiBrain(KEY, (u, i) => fetch(u, i), kv);
+    const memory = new LongMemory(kv, (c, known, forgotten) => gemini.learn(c, known, forgotten));
+    const c = new Conversation([gemini], kv, () => "", Date.now, memory);
+    await c.ask("My sister Ana lives in Moorhead.");
+    c.command("remember that my dog is called Biscuit");
+    c.command("forget that my dog is called Biscuit");
+    c.forget();
+    await memory.learnPending();
+    expect(memory.prompt("dog sister")).toMatch(/Ana/);
+    expect(memory.prompt("dog sister")).not.toMatch(/Biscuit/);
   });
 });

@@ -41,7 +41,8 @@ export interface Learned {
   outdated?: number[];
 }
 
-export type Learner = (conversation: readonly Line[], known: readonly Memory[]) => Promise<Learned>;
+/** `forgotten`: what the driver told it to forget during this conversation, to leave out of what it learns. */
+export type Learner = (conversation: readonly Line[], known: readonly Memory[], forgotten: readonly string[]) => Promise<Learned>;
 
 export interface Store {
   get(key: string): string | null;
@@ -98,6 +99,18 @@ function overlap(a: Set<string>, b: Set<string>): number {
 /** Most of `of`'s words are in `by`. */
 function covers(by: Set<string>, of: Set<string>): boolean {
   return of.size > 0 && [...of].filter((w) => by.has(w)).length / of.size >= 0.6;
+}
+
+/**
+ * The summary says the forgotten fact: it has the fact's names ("Biscuit", "Monday") and something else from it, or
+ * every word when the fact names nothing. A summary about a different detail (Wednesday, not Monday) is kept.
+ */
+function restates(summary: Set<string>, fact: string): boolean {
+  const all = words(fact);
+  const names = words(fact.split(/\s+/).slice(1).filter((w) => /^[A-Z]/.test(w)).join(" "));
+  if (!names.size) return [...all].every((w) => summary.has(w));
+  const rest = [...all].filter((w) => !names.has(w));
+  return [...names].every((w) => summary.has(w)) && (!rest.length || rest.some((w) => summary.has(w)));
 }
 
 /** Everything but the one detail that changed ("your dentist is Lee" and "my dentist is now Park"). */
@@ -384,7 +397,8 @@ export class LongMemory {
       const epoch = this.epoch;
       let got: Learned;
       try {
-        got = await this.learner(conv, this.memories);
+        const started = conv[0]?.at ?? -Infinity;
+        got = await this.learner(conv, this.memories, this.forgotten.filter((f) => f.at >= started).map((f) => f.text));
         this.lastLearnError = null;
       } catch (e) {
         this.lastLearnError = e instanceof Error ? e.message : String(e);
@@ -405,10 +419,11 @@ export class LongMemory {
     const told = conv.filter((l) => l.role === "user" && parseMemoryRequest(l.text)?.kind === "remember").map((l) => words(l.text));
     // Forgotten while (or after) this conversation happened: it isn't learned back from it, not even in the summary.
     const started = conv[0]?.at ?? -Infinity;
-    const gone = this.forgotten.filter((f) => f.at >= started).map((f) => words(f.text));
+    const forgotten = this.forgotten.filter((f) => f.at >= started).map((f) => f.text);
+    const gone = forgotten.map((f) => words(f));
     const summary = clean(typeof got.summary === "string" ? got.summary : "");
     const sw = words(summary);
-    if (summary && !gone.some((g) => [...g].every((w) => sw.has(w)))) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
+    if (summary && !forgotten.some((f) => restates(sw, f))) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
     const kept = new Set<number>();
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;

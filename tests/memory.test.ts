@@ -237,6 +237,16 @@ describe("LongMemory", () => {
     expect(m.prompt("dog")).not.toMatch(/Max/);
   });
 
+  it("a summary that names a forgotten fact in other words isn't kept", async () => {
+    const m = new LongMemory(new Kv(), async () => ({ summary: "The driver talked about their sister Ana and their dog Biscuit.", memories: [] }));
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    c.command("remember that my dog is called Biscuit");
+    c.command("forget that my dog is called Biscuit");
+    c.forget();
+    await m.learnPending();
+    expect(m.prompt("dog sister")).not.toMatch(/Biscuit/);
+  });
+
   it("forgetting one fact keeps a summary about a different detail", async () => {
     const m = new LongMemory(new Kv(), async () => ({ summary: "You said you volunteer at Sanford on Wednesday.", memories: [] }));
     m.remember("You volunteer at Sanford on Monday");
@@ -533,6 +543,27 @@ describe("GeminiBrain memory", () => {
     expect(got.memories[0]!.replaces).toBe(3);
     expect(body!.generationConfig.responseMimeType).toBe("application/json");
     expect(body!.contents[0]!.parts[0]!.text).toMatch(/#3 \[person\] Their dentist is Dr. Lee[\s\S]*Driver: I switched to Dr. Park/);
+  });
+
+  it("tells Gemini what was forgotten in the conversation it looks back over", async () => {
+    const asked: string[][] = [];
+    const m = new LongMemory(new Kv(), async (_c, _k, forgotten) => {
+      asked.push([...forgotten]);
+      return { summary: "", memories: [] };
+    });
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    c.command("remember that my dog is called Max");
+    c.command("forget that my dog is called Max");
+    c.forget();
+    await m.learnPending();
+    expect(asked).toEqual([["Your dog is called Max"]]);
+    let body: { contents: { parts: { text: string }[] }[] } | null = null;
+    const fetchFn: FetchFn = async (_u, init) => {
+      body = JSON.parse(String(init?.body));
+      return json(200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: "", memories: [], outdated: [] }) }] } }] });
+    };
+    await new GeminiBrain("k", fetchFn).learn([{ role: "user", text: "hi", at: 0 }], [], ["Your dog is called Max"]);
+    expect(body!.contents[0]!.parts[0]!.text).toMatch(/forget these[\s\S]*- Your dog is called Max/);
   });
 
   it("throws on an unreadable look back so the conversation stays waiting", async () => {
