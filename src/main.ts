@@ -15,6 +15,7 @@ import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
 import { parseCommand, typedPlace } from "./core/voice";
 import { brainCheck, Conversation, GeminiBrain, JarvisBrain, parseJarvisLink } from "./core/conversation";
+import { LongMemory, memoryCheck } from "./core/memory";
 import { sayTime, startOfDay } from "./core/when";
 import {
   confirmStarted,
@@ -244,16 +245,22 @@ function start(router: TomTomRouter): void {
     resetVoice: () => speaker.reset(),
   };
   const jarvis = new JarvisBrain(kv, feedFetch);
-  const chat = new Conversation([new GeminiBrain(GEMINI_KEY, feedFetch, kv), jarvis], kv, () => {
+  const gemini = new GeminiBrain(GEMINI_KEY, feedFetch, kv);
+  const memory = new LongMemory(kv, gemini.ready() ? (c, known) => gemini.learn(c, known) : null);
+  const chat = new Conversation([gemini, jarvis], kv, () => {
     const s = nav.state;
     const where = s.car ? `The car is at latitude ${s.car.lat.toFixed(3)}, longitude ${s.car.lon.toFixed(3)}.` : "The car's location isn't known yet.";
     const going = s.destination ? ` Directions are on to ${s.destination.name}.` : "";
     const limit = limits.here ? ` The speed limit here is ${limits.here} mph.` : "";
     return `It is ${new Date().toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${where}${going}${limit}`;
-  });
+  }, Date.now, memory);
   nav.setChat(chat);
   const brain = brainCheck(chat);
-  const rsi = new DarkRsi([...buildChecks(probes), brain.check], [...buildRepairs(probes), brain.repair], kv, {
+  const remembering = memoryCheck(memory);
+  // A conversation left over from before a restart is learned from now, not only at the next question.
+  chat.history();
+  void memory.learnPending();
+  const rsi = new DarkRsi([...buildChecks(probes), brain.check, remembering.check], [...buildRepairs(probes), brain.repair, remembering.repair], kv, {
     onProblem: (_c, text) => speaker.say(text),
     onRecovered: (_c, text) => speaker.say(text),
   });

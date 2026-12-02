@@ -1,6 +1,7 @@
 // Real Gemini: a short conversation with a follow-up and a change of subject. Runs when GEMINI_KEY is set.
 import { describe, expect, it } from "vitest";
 import { Conversation, GeminiBrain } from "../src/core/conversation";
+import { LongMemory } from "../src/core/memory";
 
 const KEY = process.env.GEMINI_KEY ?? "";
 
@@ -27,5 +28,23 @@ describe.skipIf(!KEY)("live: Gemini conversation", () => {
       expect(r.text.length).toBeLessThan(600);
     }
     expect(c.lastOutcome).toMatchObject({ ok: true, brain: "Gemini" });
+  });
+
+  it("keeps what it learns about the driver and uses it in a new conversation", { timeout: 120_000 }, async () => {
+    const kv = new Kv();
+    const gemini = new GeminiBrain(KEY, (u, i) => fetch(u, i), kv);
+    const memory = new LongMemory(kv, (c, known) => gemini.learn(c, known));
+    const c = new Conversation([gemini], kv, () => "The car is in Fargo, North Dakota.", Date.now, memory);
+    await c.ask("My wife's name is Sarah and my dentist is Dr. Lee at Sanford.");
+    await c.ask("Anyway, how many feet are in a mile?");
+    c.forget();
+    expect(await memory.learnPending()).toBe(1);
+    const texts = memory.all().map((m) => m.text).join(" | ");
+    expect(texts).toMatch(/Sarah/);
+    expect(texts).toMatch(/Lee/);
+    expect(memory.recentSummaries()).toHaveLength(1);
+    const later = new Conversation([gemini], kv, () => "", Date.now, new LongMemory(kv));
+    const r = await later.ask("What's my wife's name?");
+    expect(r.text).toMatch(/Sarah/);
   });
 });

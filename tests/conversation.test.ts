@@ -11,6 +11,7 @@ import {
   GEMINI_MODELS,
   GeminiBrain,
   JarvisBrain,
+  MAX_LOG,
   MAX_TURNS,
   OFFLINE_SAY,
   parseJarvisLink,
@@ -261,12 +262,13 @@ describe("Conversation", () => {
     expect(c.history()).toEqual([]);
   });
 
-  it("keeps only the last turns", async () => {
+  it("sends the brain only the last turns, and keeps a longer log for the look back", async () => {
     const g = echo();
     const { c } = setup([g]);
-    for (let i = 0; i < MAX_TURNS; i++) await c.ask(`q${i}`);
-    expect(c.history()).toHaveLength(MAX_TURNS);
-    expect(g.seen.at(-1)!.length).toBeLessThanOrEqual(MAX_TURNS);
+    for (let i = 0; i < MAX_LOG; i++) await c.ask(`q${i}`);
+    expect(c.history()).toHaveLength(MAX_LOG);
+    expect(g.seen.at(-1)!.length).toBe(MAX_TURNS);
+    expect(g.seen.at(-1)!.at(-1)!.text).toBe(`q${MAX_LOG - 1}`);
   });
 
   it("remembers the conversation after the app restarts", async () => {

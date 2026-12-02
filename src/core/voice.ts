@@ -57,7 +57,7 @@ const NOT_A_PLACE =
 const MAX_GUESS_WORDS = 6;
 /** Words that make a short sentence a question or conversation, not a place ("can you explain how engines work"). */
 const CONVERSATIONAL =
-  /\b(?:explain|describe|teach|joke|jokes|story|stories|riddle|fact|facts|think|thinks|mean|means|meaning|opinion|believe|feel|feeling|talk|chat|recommend|suggest|history|weather|difference|bored|lonely)\b/;
+  /\b(?:explain|describe|teach|joke|jokes|story|stories|riddle|fact|facts|think|thinks|mean|means|meaning|opinion|believe|feel|feeling|talk|chat|recommend|suggest|history|weather|difference|bored|lonely|remember|forget|favorite|favourite)\b|\bi (?:like|love|hate|prefer)\b|\bmy [\w']+(?: [\w']+)? (?:is|are)\b/;
 const HOE_CAKES = /\b(?:the )?ho(?:e|w|ll)?[ -]?cakes?\b/;
 
 export function normalize(heard: string): string {

@@ -13,6 +13,8 @@ export interface Chat {
   /** Right after an answer, so a short follow-up isn't taken for a place name. */
   readonly active: boolean;
   forget(): void;
+  /** Memory requests like "remember that ...": the spoken answer, or null for ordinary conversation. */
+  command?(said: string): string | null;
 }
 
 export interface Fix {
@@ -421,6 +423,8 @@ export class Navigator {
       chat.forget();
       return this.say("Okay, starting fresh.");
     }
+    const said = chat.command?.(request(heard));
+    if (said) return this.say(said);
     const r = await chat.ask(heard);
     if (r.text) this.say(r.text);
     if (r.navigate) await this.navigateTo(r.navigate);

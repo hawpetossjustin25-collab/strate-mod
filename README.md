@@ -108,14 +108,26 @@ with conversation words ("can you explain...", "tell me a joke"), a short follow
   reboot paste the new link (the code isn't needed again). His yes/no gate still applies.
 - **Circuit breaker** (`Breaker`): a brain that failed twice is skipped for a minute, one out of free uses for 30
   minutes, so the driver isn't kept waiting. With no brain it says so and the commands keep working.
-- **Memory**: turns are saved in the phone's storage, kept across restarts and updates, and dropped after 20 quiet
-  minutes.
+- **Conversation memory**: the conversation is saved in the phone's storage and kept across restarts and updates.
+  The brain sees the last 16 turns; up to 80 are kept for the look back. It ends after 20 quiet minutes or "start over".
+- **Long-term memory** (`src/core/memory.ts`, `LongMemory`, stored only inside the app under `lilpuppa.memory`):
+  people, places, likes, plans and facts about the driver, plus a one-sentence summary of each earlier conversation.
+  The memories that fit each question go to whichever brain answers, Gemini or Jarvis. Memories come from three
+  places: the driver ("remember that my wife's name is Sarah"), Gemini's `remember` tool during a conversation, and
+  a look back (`GeminiBrain.learn`, JSON answer) after each conversation ends. A conversation whose look back fails
+  (no quota, offline) waits, up to 10 of them, and is learned from later. A guess never overwrites the driver's own
+  words. "What do you remember about me", "forget that ...", "forget everything" (said twice within 30 s) and "bring
+  back my memories" work by voice. Every save keeps the last good copy (`lilpuppa.memory.bak`): a damaged store
+  rolls back to it at start-up. At most 300 memories are kept, and the least important learned ones go first.
 - **Self-test**: Dark RSI's "Conversation brain" check pings the brains every 10 minutes without using the Gemini
   quota; its repair resets the breakers and the model choice, and is undone like any other repair if it doesn't help.
+  The "Long-term memory" check (every 30 minutes) learns from waiting conversations and checks the saved store reads
+  back; its repair writes it again, or goes back to the last good copy.
 
 Tests: `tests/conversation.test.ts` (brains, breaker, memory, self-test), `tests/voice-super.test.ts` (the Voice
 Super Test Suite: which phrases are commands and which are conversation; add every phrase that was ever routed
-wrong), `tests/conversation.live.test.ts` (real Gemini, runs with `GEMINI_KEY`).
+wrong), `tests/memory.test.ts` (long-term memory, rollback, voice requests), `tests/conversation.live.test.ts` (real Gemini,
+runs with `GEMINI_KEY`).
 
 Known limits: the Gemini key ships inside the app's code like the TomTom key, so anyone with the APK could read it;
 answers about current events, scores or opening hours come only from what the model knows; the Jarvis fallback needs

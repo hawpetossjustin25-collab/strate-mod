@@ -2,6 +2,7 @@
 // an AI brain with the last few turns, so follow-ups like "what about tomorrow?" make sense. Gemini answers first;
 // when its free quota runs out or it can't be reached, Jarvis on the laptop answers through his phone link.
 import type { Check, Repair } from "./darkrsi";
+import { MEMORY_KINDS, parseMemoryRequest, secondPerson, type Learned, type LongMemory, type Memory, type MemoryKind } from "./memory";
 
 export interface Turn {
   role: "user" | "model";
@@ -13,6 +14,8 @@ export interface BrainReply {
   text: string;
   /** The driver asked to go somewhere: start directions to this. */
   navigate?: string;
+  /** Things worth keeping about the driver that the brain noticed ("my wife's name is Sarah"). */
+  remember?: { text: string; kind: string; importance: number }[];
 }
 
 export type BrainFailure = "quota" | "down" | "denied" | "off";
@@ -49,6 +52,8 @@ export const FORGET_AFTER_MS = 20 * 60_000;
 /** Within this long of the last answer, a short reply like "and tomorrow?" is a follow-up, not a place. */
 export const FOLLOW_UP_MS = 2 * 60_000;
 export const MAX_TURNS = 16;
+/** Turns of one conversation kept for the look back after it ends (the brain only sees the last MAX_TURNS). */
+export const MAX_LOG = 80;
 export const BRAIN_TIMEOUT_MS = 15_000;
 
 export const PERSONA =
@@ -58,7 +63,9 @@ export const PERSONA =
   "use what was said earlier for follow-up questions, and follow the driver when they change the subject. If you " +
   "don't know something current (news, scores, prices, opening hours), say so instead of guessing. Never encourage " +
   "texting, watching video or anything unsafe while driving. If the driver wants to go somewhere, call navigate " +
-  "with the place or kind of place instead of describing the way.";
+  "with the place or kind of place instead of describing the way. When the driver tells you something lasting about " +
+  "themselves, the people and places in their life, what they like, or their plans, call remember with it written " +
+  "about them (\"Their wife is Sarah\"), and still answer.";
 
 const NAVIGATE_TOOL = {
   functionDeclarations: [
@@ -67,14 +74,51 @@ const NAVIGATE_TOOL = {
       description: "Start turn-by-turn driving directions to a named place, an address or a kind of place (like 'pharmacy').",
       parameters: { type: "OBJECT", properties: { place: { type: "STRING", description: "What to search for on the map" } }, required: ["place"] },
     },
+    {
+      name: "remember",
+      description: "Keep something lasting about the driver in long-term memory for later conversations.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          text: { type: "STRING", description: "One short sentence about the driver" },
+          kind: { type: "STRING", enum: [...MEMORY_KINDS] },
+          importance: { type: "INTEGER", description: "1 small detail to 5 always matters" },
+        },
+        required: ["text", "kind", "importance"],
+      },
+    },
   ],
+};
+
+const LEARN_PROMPT =
+  "You keep the long-term memory of Lil Puppa, a car voice assistant, about one driver. Read the finished " +
+  "conversation. Write a one-sentence summary of what it was about. Then list only lasting things worth " +
+  "remembering about the driver: who they are, the people and places in their life, what they like or dislike, " +
+  "plans and decisions. Write each one about the driver (\"Their dentist is Dr. Lee at Sanford\"). If it updates a " +
+  "known memory, set replaces to that #id, otherwise 0. Skip small talk, trivia questions and anything already " +
+  "known unchanged. Importance 1 to 5. Do not invent anything the driver didn't say.";
+
+const LEARN_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    summary: { type: "STRING" },
+    memories: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { replaces: { type: "INTEGER" }, text: { type: "STRING" }, kind: { type: "STRING", enum: [...MEMORY_KINDS] }, importance: { type: "INTEGER" } },
+        required: ["replaces", "text", "kind", "importance"],
+      },
+    },
+  },
+  required: ["summary", "memories"],
 };
 
 /** Newest first; a model Google retires answers 404 and the next one is used. */
 export const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"];
 
 interface GeminiResponse {
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name?: string; args?: { place?: unknown } } }[] } }[];
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name?: string; args?: Record<string, unknown> } }[] } }[];
   error?: { code?: number; message?: string; status?: string };
 }
 
@@ -115,13 +159,49 @@ export class GeminiBrain implements Brain {
   }
 
   async reply(turns: readonly Turn[], context: string): Promise<BrainReply> {
-    if (!this.ready()) throw new BrainError("no Gemini key in this build", "off");
-    const body = JSON.stringify({
+    const data = await this.generate({
       systemInstruction: { parts: [{ text: `${PERSONA}\n\n${context}` }] },
       contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
       tools: [NAVIGATE_TOOL],
       generationConfig: { maxOutputTokens: 400, temperature: 0.7 },
     });
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    let text = spoken(parts.filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join(" "));
+    const calls = parts.map((p) => p.functionCall).filter((c) => !!c);
+    const remember = calls
+      .filter((c) => c.name === "remember" && typeof c.args?.text === "string" && c.args.text.trim())
+      .map((c) => ({ text: String(c.args!.text).trim(), kind: String(c.args!.kind ?? "fact"), importance: Number(c.args!.importance ?? 3) }));
+    const nav = calls.find((c) => c.name === "navigate");
+    const place = typeof nav?.args?.place === "string" ? nav.args.place.trim() : "";
+    if (!text && remember.length && !place) text = "Got it, I'll remember that.";
+    const extra = remember.length ? { remember } : {};
+    if (place) return { text, navigate: place, ...extra };
+    if (!text) throw new BrainError("Gemini sent an empty answer", "down");
+    return { text, ...extra };
+  }
+
+  /** The look back over a finished conversation: a one-sentence summary and what's worth keeping long term. */
+  async learn(conversation: readonly Turn[], known: readonly Memory[]): Promise<Learned> {
+    const knownLines = known.slice(-150).map((m) => `#${m.id} [${m.kind}] ${m.text}`).join("\n") || "(none yet)";
+    const transcript = conversation.map((t) => `${t.role === "user" ? "Driver" : "Lil Puppa"}: ${t.text}`).join("\n");
+    const data = await this.generate({
+      systemInstruction: { parts: [{ text: LEARN_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: `Known memories:\n${knownLines}\n\nConversation:\n${transcript}` }] }],
+      generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: "application/json", responseSchema: LEARN_SCHEMA },
+    });
+    const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+    try {
+      const got = JSON.parse(raw) as Learned;
+      if (typeof got.summary !== "string" || !Array.isArray(got.memories)) throw new Error("bad shape");
+      return got;
+    } catch {
+      throw new BrainError("Gemini's look back wasn't readable", "down");
+    }
+  }
+
+  private async generate(request: object): Promise<GeminiResponse> {
+    if (!this.ready()) throw new BrainError("no Gemini key in this build", "off");
+    const body = JSON.stringify(request);
     for (let tries = 0; tries < GEMINI_MODELS.length; tries++) {
       let res: Response;
       try {
@@ -141,14 +221,7 @@ export class GeminiBrain implements Brain {
         continue;
       }
       if (!res.ok) throw failure(res.status, "Gemini");
-      const data = (await res.json().catch(() => ({}))) as GeminiResponse;
-      const parts = data.candidates?.[0]?.content?.parts ?? [];
-      const text = spoken(parts.filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join(" "));
-      const call = parts.find((p) => p.functionCall?.name === "navigate")?.functionCall;
-      const place = typeof call?.args?.place === "string" ? call.args.place.trim() : "";
-      if (place) return { text, navigate: place };
-      if (!text) throw new BrainError("Gemini sent an empty answer", "down");
-      return { text };
+      return (await res.json().catch(() => ({}))) as GeminiResponse;
     }
     throw new BrainError("every Gemini model this build knows is retired", "down");
   }
@@ -332,6 +405,7 @@ export class Conversation {
     private readonly store: Store,
     private readonly context: () => string,
     private readonly now: () => number = Date.now,
+    readonly memory: LongMemory | null = null,
   ) {
     this.breakers = brains.map(() => new Breaker(now));
     try {
@@ -360,15 +434,19 @@ export class Conversation {
   async ask(text: string): Promise<BrainReply> {
     this.forgetOld();
     const question: Turn = { role: "user", text: text.trim(), at: this.now() };
-    const turns = [...this.turns, question].slice(-MAX_TURNS);
+    const log = [...this.turns, question].slice(-MAX_LOG);
+    const turns = log.slice(-MAX_TURNS);
+    const remembered = this.memory?.prompt(question.text) ?? "";
+    const context = remembered ? `${this.context()}\n\n${remembered}` : this.context();
     const tried: string[] = [];
     for (const [i, brain] of this.brains.entries()) {
       if (!brain.ready() || !this.breakers[i]!.canTry()) continue;
       try {
-        const r = await brain.reply(turns, this.context());
+        const r = await brain.reply(turns, context);
         this.breakers[i]!.success();
         const answer = r.text || (r.navigate ? `Okay, ${r.navigate}.` : "");
-        this.turns = [...turns, { role: "model" as const, text: answer, at: this.now() }].slice(-MAX_TURNS);
+        this.turns = [...log, { role: "model" as const, text: answer, at: this.now() }].slice(-MAX_LOG);
+        for (const m of r.remember ?? []) this.memory?.remember(m.text, (MEMORY_KINDS as readonly string[]).includes(m.kind) ? (m.kind as MemoryKind) : "fact", "learned", m.importance);
         this.save();
         this.lastOutcome = { ok: true, brain: brain.name, detail: `${brain.name} answered.`, at: this.now() };
         return r;
@@ -382,10 +460,42 @@ export class Conversation {
     return { text: this.available() ? OFFLINE_SAY : "This build has no brain for questions yet. Directions, the planner and calls still work." };
   }
 
-  /** "Start over" or "new conversation". */
+  /** "Start over" or "new conversation": the finished one is still looked back over for long-term memory. */
   forget(): void {
-    this.turns = [];
-    this.save();
+    this.end();
+  }
+
+  /** A memory request ("remember that ...", "what do you remember about me"): the spoken answer, else null. */
+  command(said: string): string | null {
+    const m = this.memory;
+    const req = parseMemoryRequest(said);
+    if (!m || !req) return null;
+    switch (req.kind) {
+      case "remember": {
+        const kept = m.remember(secondPerson(req.text), "fact", "you", 4);
+        return kept ? `Okay, I'll remember that ${lowerStart(kept.text)}.` : "I didn't catch what to remember.";
+      }
+      case "recall": {
+        const mems = m.recall("", 5);
+        if (!mems.length) return "I don't remember anything about you yet. Say remember that, and then what to keep.";
+        const more = m.all().length > mems.length ? ` And ${m.all().length - mems.length} more things.` : "";
+        return `Here's what I remember: ${mems.map((x) => x.text.replace(/[.!?]+$/, "")).join(". ")}.${more}`;
+      }
+      case "forget": {
+        const gone = m.forget(req.text);
+        return gone ? `Okay, I forgot that ${lowerStart(gone.text).replace(/[.!?]+$/, "")}.` : "I don't have a memory like that.";
+      }
+      case "forgetAll": {
+        const r = m.eraseAll();
+        if (r === "empty") return "I don't remember anything about you yet.";
+        if (r === "ask") return `That erases all ${m.all().length} things I remember about you. Say it again to erase them.`;
+        return "Okay, I erased everything I remembered about you. Say bring back my memories if that was a mistake.";
+      }
+      case "bringBack": {
+        const n = m.bringBack();
+        return n ? `Okay, I brought back ${n} memories.` : "There are no erased memories to bring back.";
+      }
+    }
   }
 
   resetBreakers(): void {
@@ -395,10 +505,16 @@ export class Conversation {
 
   private forgetOld(): void {
     const last = this.turns[this.turns.length - 1];
-    if (last && this.now() - last.at > FORGET_AFTER_MS) {
-      this.turns = [];
-      this.save();
+    if (last && this.now() - last.at > FORGET_AFTER_MS) this.end();
+  }
+
+  private end(): void {
+    if (this.memory && this.turns.length) {
+      this.memory.queue(this.turns);
+      void this.memory.learnPending();
     }
+    this.turns = [];
+    this.save();
   }
 
   private save(): void {
@@ -431,6 +547,10 @@ export function brainCheck(c: Conversation): { check: Check; repair: Repair } {
     },
     repair: { id: "brain.reset", fixes: "brain.reach", title: "reset the brains and looked for a working model", apply: async () => c.resetBreakers() },
   };
+}
+
+function lowerStart(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }
 
 function failure(status: number, who: string): BrainError {
