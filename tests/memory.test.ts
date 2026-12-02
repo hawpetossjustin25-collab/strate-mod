@@ -237,6 +237,17 @@ describe("LongMemory", () => {
     expect(m.prompt("dog")).not.toMatch(/Max/);
   });
 
+  it("forgetting one fact keeps a summary about a different detail", async () => {
+    const m = new LongMemory(new Kv(), async () => ({ summary: "You said you volunteer at Sanford on Wednesday.", memories: [] }));
+    m.remember("You volunteer at Sanford on Monday");
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    await c.ask("I volunteer at Sanford on Wednesday too");
+    c.command("forget that I volunteer at Sanford on Monday");
+    c.forget();
+    await m.learnPending();
+    expect(m.prompt("volunteer Sanford")).toMatch(/Wednesday/);
+  });
+
   it("a fact forgotten before a conversation can be learned again from it", async () => {
     let t = 500;
     const m = new LongMemory(new Kv(), async () => ({ summary: "", memories: [{ replaces: 0, text: "Your dog is called Max", kind: "fact", importance: 3 }] }), () => t);

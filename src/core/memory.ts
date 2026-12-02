@@ -408,7 +408,7 @@ export class LongMemory {
     const gone = this.forgotten.filter((f) => f.at >= started).map((f) => words(f.text));
     const summary = clean(typeof got.summary === "string" ? got.summary : "");
     const sw = words(summary);
-    if (summary && !gone.some((g) => covers(sw, g))) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
+    if (summary && !gone.some((g) => [...g].every((w) => sw.has(w)))) this.summaries = [...this.summaries, { at, text: summary }].slice(-MAX_SUMMARIES);
     const kept = new Set<number>();
     for (const m of Array.isArray(got.memories) ? got.memories.slice(0, 12) : []) {
       if (!m || typeof m.text !== "string") continue;
