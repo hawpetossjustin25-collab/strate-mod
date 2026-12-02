@@ -5,6 +5,7 @@ import { Navigator, NEARBY_M } from "./core/navigator";
 import { ReportStore } from "./core/reports";
 import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
+import { SpeedLimits } from "./core/speedlimit";
 import { TomTomRouter } from "./core/tomtom";
 import { Updater, updateText } from "./core/updater";
 import { Assistant } from "./core/assistant";
@@ -131,6 +132,7 @@ function start(router: TomTomRouter): void {
   const nav = new Navigator(router, store, {
     say: (text) => speaker.say(text),
   });
+  const limits = new SpeedLimits(router, { say: (text) => speaker.say(text) });
   let around: Surroundings | null = null;
   let aroundAt: { lat: number; lon: number } | null = null;
   let aroundTime = 0;
@@ -169,6 +171,7 @@ function start(router: TomTomRouter): void {
       (fix) => {
         lastFixAt = Date.now();
         void nav.update(fix);
+        void limits.update(fix);
         const stale = !aroundAt || distanceM(aroundAt, fix.at) > 800 || Date.now() - aroundTime > 60_000;
         if (stale && !loadingAround) {
           loadingAround = true;

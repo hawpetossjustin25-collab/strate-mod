@@ -84,6 +84,14 @@ that kind (TomTom `nearbySearch`). After directions start to any business, up to
 thing are read out; "take me to the second one", "call the second one" and "save that number" use that list.
 Tests: `tests/finder.test.ts` (offline) and `tests/finder.live.test.ts` (real TomTom).
 
+## Speed limits
+
+While driving, `src/core/speedlimit.ts` sends the last few GPS points to TomTom Snap to Roads (`roadAt` in
+`src/core/tomtom.ts`), which matches them to the road the car is on and gives its speed limit. It looks again every
+300 m, and 40 m after a turn. A new limit is said ("Speed limit 45 on 25th St S.") only after two readings 100 m
+apart agree, so a cross street at an intersection isn't announced. A road with no limit, or no signal, keeps the last
+one. Tests: `tests/speedlimit.test.ts` (offline) and `tests/speedlimit.live.test.ts` (real TomTom).
+
 ## Release builds
 
 The release APK is signed with a keystore that stays out of git. Point the build at it with `STRATE_KEYSTORE`

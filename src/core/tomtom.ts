@@ -1,4 +1,5 @@
 import { boxAround, FARGO_MOORHEAD, type Box, type LatLon } from "./geo";
+import { parseLimit, type Road, type RoadLookup } from "./speedlimit";
 
 export interface Instruction {
   text: string;
@@ -49,7 +50,7 @@ export const MAX_AVOID_AREAS = 10;
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export class TomTomRouter implements Router {
+export class TomTomRouter implements Router, RoadLookup {
   constructor(
     private readonly key: string,
     private readonly fetchFn: Fetch = (u, i) => fetch(u, i),
@@ -130,6 +131,25 @@ export class TomTomRouter implements Router {
     return toPlaces((await readJson(res)) as TomTomSearchResponse, "");
   }
 
+  /** The road the car is on and its speed limit, from TomTom's Snap to Roads matching the GPS trail to the map. */
+  async roadAt(trail: readonly LatLon[]): Promise<Road | null> {
+    if (trail.length < 2) return null;
+    const q = new URLSearchParams({
+      key: this.key,
+      points: trail.map((p) => `${fix(p.lon)},${fix(p.lat)}`).join(";"),
+      fields: "{route{properties{speedLimits{value,unit,type},address{roadName}}}}",
+      vehicleType: "PassengerCar",
+      measurementSystem: "imperial",
+    });
+    const res = await this.fetchFn(`${this.base}/snapToRoads/1?${q}`);
+    const body = (await readJson(res)) as TomTomSnapResponse;
+    const here = body.route?.[body.route.length - 1]?.properties;
+    if (!here) return null;
+    const limits = here.speedLimits ? (Array.isArray(here.speedLimits) ? here.speedLimits : [here.speedLimits]) : [];
+    const max = limits.find((l) => (l.type ?? "Maximum") === "Maximum");
+    return { street: here.address?.roadName ?? "", limitMph: max ? parseLimit(`${max.value}${max.unit === "mph" ? "MPH" : "KPH"}`) : null };
+  }
+
   async categories(): Promise<Category[]> {
     const res = await this.fetchFn(`${this.base}/search/2/poiCategories.json?${new URLSearchParams({ key: this.key })}`);
     const body = (await readJson(res)) as { poiCategories?: { id: number; name: string; synonyms?: string[] }[] };
@@ -169,6 +189,22 @@ interface TomTomRouteResponse {
     legs?: { points?: { latitude: number; longitude: number }[] }[];
     guidance?: {
       instructions?: { message?: string; routeOffsetInMeters?: number; point?: { latitude: number; longitude: number } }[];
+    };
+  }[];
+}
+
+interface SnapLimit {
+  value: number;
+  unit?: string;
+  type?: string;
+}
+
+interface TomTomSnapResponse {
+  route?: {
+    properties?: {
+      /** One limit, or a list of them (TomTom has sent both). */
+      speedLimits?: SnapLimit | SnapLimit[] | null;
+      address?: { roadName?: string | null } | null;
     };
   }[];
 }
