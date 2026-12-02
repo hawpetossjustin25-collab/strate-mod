@@ -17,6 +17,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          # Runs tests/places.live.test.ts against real TomTom search; skipped when the secret isn't there.
+          TOMTOM_KEY: ${{ secrets.TOMTOM_API_KEY }}
 
   apk:
     needs: test

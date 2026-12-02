@@ -2,7 +2,9 @@ import { bearingDeg, distanceM, METERS_PER_MILE, miles, nearestOnPath, type LatL
 import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./guidance";
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
-import { parseCommand, type Command } from "./voice";
+import { isSavedPlaceWord, plausible, rankPlaces, resolvePlace } from "./places";
+import { bestCommand, parseCommand, type Command } from "./voice";
+import type { AssistResult } from "./assistant";
 
 export interface Fix {
   at: LatLon;
@@ -62,6 +64,9 @@ export class Navigator {
   private offRouteFixes = 0;
   private busy: Promise<void> = Promise.resolve();
   private listeners: ((s: NavState) => void)[] = [];
+  private selfTest: (() => Promise<string>) | null = null;
+  private assist: ((cmd: Command, car: LatLon | null) => Promise<AssistResult | null>) | null = null;
+  private listenAgain: (() => void) | null = null;
 
   constructor(
     private readonly router: Router,
@@ -77,6 +82,36 @@ export class Navigator {
     this.listeners.push(fn);
   }
 
+  /** What "run a self test" does (Dark RSI's full round). */
+  setSelfTest(fn: () => Promise<string>): void {
+    this.selfTest = fn;
+  }
+
+  /** The planner, phone and town events: tried before directions for every command. */
+  setAssistant(fn: (cmd: Command, car: LatLon | null) => Promise<AssistResult | null>, listen: () => void): void {
+    this.assist = fn;
+    this.listenAgain = listen;
+  }
+
+  /** Speaks a result from the assistant (a reminder, a text) and follows it up. */
+  async deliver(r: AssistResult): Promise<void> {
+    if (r.say) this.say(r.say);
+    if (r.goTo) await (typeof r.goTo === "string" ? this.navigateTo(r.goTo) : this.navigateToPlace(r.goTo));
+    if (r.listen) this.listenAgain?.();
+  }
+
+  /** Gets the route to the current destination again from where the car is. Throws if the service can't. */
+  async refreshRoute(): Promise<void> {
+    const car = this.s.car;
+    const dest = this.s.destination;
+    if (!car || !dest) throw new Error("no destination");
+    this.s.route = await this.router.route(car, dest.at);
+    this.spokenTurns.clear();
+    this.offRouteFixes = 0;
+    this.lastCheck = -Infinity;
+    this.emit();
+  }
+
   /** Waits for any route request still running. */
   settle(): Promise<void> {
     return this.busy;
@@ -88,10 +123,26 @@ export class Navigator {
     return cmd;
   }
 
+  /** Runs the best of the phone's guesses at what was said. */
+  async hearAny(alternatives: readonly string[]): Promise<Command> {
+    const cmd = bestCommand(alternatives);
+    await this.run(cmd);
+    return cmd;
+  }
+
   async run(cmd: Command): Promise<void> {
+    if (this.assist) {
+      let r: AssistResult | null;
+      try {
+        r = await this.assist(cmd, this.s.car);
+      } catch {
+        r = cmd.kind === "navigate" || cmd.kind === "unknown" ? null : { say: "Sorry, that didn't work. Try again in a minute." };
+      }
+      if (r) return this.deliver(r);
+    }
     switch (cmd.kind) {
       case "navigate":
-        return this.navigateTo(cmd.place);
+        return this.navigateTo(cmd.place, cmd.guessed === true);
       case "report": {
         if (!this.s.car) return this.say("I don't have your location yet.");
         this.reports.report(this.s.car);
@@ -121,22 +172,60 @@ export class Navigator {
         return this.say("Directions stopped. I'll still watch for the hoe cakes while you drive.");
       case "howFar":
         return this.sayHowFar();
+      case "selfTest":
+        if (!this.selfTest) return this.say("The self test isn't ready yet.");
+        return this.say(await this.selfTest());
       case "unknown":
-        return this.say("Sorry, I didn't catch that. Say something like navigate to Hornbacher's.");
+      case "addAppointment":
+      case "agenda":
+      case "removeAppointment":
+      case "events":
+      case "readTexts":
+      case "lookup":
+      case "call":
+      case "callPick":
+      case "saveContact":
+      case "goThere":
+      case "confirm":
+        if (cmd.kind !== "unknown") return this.say("That isn't ready in this build yet.");
+        return this.say(
+          cmd.heard.trim()
+            ? `Sorry, I heard "${cmd.heard.trim()}" but didn't understand it. Say where to go, like take me to Hornbacher's.`
+            : "Sorry, I didn't catch that. Say where to go, like take me to Hornbacher's.",
+        );
     }
   }
 
-  async navigateTo(place: string): Promise<void> {
+  async navigateTo(place: string, guessed = false): Promise<void> {
     const car = this.s.car;
-    if (!car) return this.say("I don't have your location yet.");
+    if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
+    if (isSavedPlaceWord(place)) {
+      return this.say(`I don't have ${place.replace(/^my /, "")} saved. Say the address, like take me to 1104 2nd Ave S, Moorhead.`);
+    }
+    const q = resolvePlace(place);
     let found: Place[];
     try {
-      found = await this.router.search(place, car);
+      found = await this.router.search(q.query, car);
+      if (!found.length && q.query.toLowerCase() !== place.toLowerCase()) found = await this.router.search(place, car);
     } catch {
-      return this.say("I can't reach the map service right now.");
+      return this.say("I can't reach the map service right now. Try again in a minute.");
     }
-    const best = found[0];
-    if (!best) return this.say(`I couldn't find ${place}.`);
+    const isPoi = (p: Place) => p.poi !== false;
+    const best = rankPlaces(found.filter((p) => plausible(p, q, isPoi)), q, car, isPoi)[0];
+    if (!best) {
+      return this.say(
+        guessed
+          ? `Sorry, I heard "${place}" but couldn't find a place by that name. Say where to go, like take me to Hornbacher's.`
+          : `I couldn't find ${place} around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.`,
+      );
+    }
+    return this.navigateToPlace(best);
+  }
+
+  /** Starts directions to a place already found (a business, an event's venue, an appointment). */
+  async navigateToPlace(best: Place): Promise<void> {
+    const car = this.s.car;
+    if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
     try {
       this.s.route = await this.router.route(car, best.at);
     } catch {

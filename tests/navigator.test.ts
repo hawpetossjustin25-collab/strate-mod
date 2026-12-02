@@ -49,11 +49,11 @@ describe("Navigator", () => {
   it("says it has no location before the first fix, and when a place isn't found", async () => {
     const t = setup();
     await t.nav.hear("navigate to Hornbacher's");
-    expect(t.said.at(-1)).toBe("I don't have your location yet.");
+    expect(t.said.at(-1)).toBe("I don't have your location yet. Try again once the map shows your car.");
     await t.fix(start, 0);
     t.router.places = [];
     await t.nav.hear("take me to nowhere town");
-    expect(t.said.at(-1)).toBe("I couldn't find nowhere town.");
+    expect(t.said.at(-1)).toBe("I couldn't find nowhere town around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.");
   });
 
   it("reroutes around the hoe cakes reported on the route, once", async () => {

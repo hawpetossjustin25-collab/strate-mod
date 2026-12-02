@@ -51,7 +51,7 @@ describe("TomTom router", () => {
       results: [{ poi: { name: "Hornbacher's" }, address: { freeformAddress: "2510 S University Dr, Fargo, ND 58103" }, position: { lat: 46.85, lon: -96.81 } }, { address: {} }],
     });
     const places = await new TomTomRouter("k", f.fn).search("hornbacher's");
-    expect(places).toEqual([{ name: "Hornbacher's", address: "2510 S University Dr, Fargo, ND 58103", at: { lat: 46.85, lon: -96.81 } }]);
+    expect(places).toEqual([{ name: "Hornbacher's", address: "2510 S University Dr, Fargo, ND 58103", at: { lat: 46.85, lon: -96.81 }, poi: true }]);
     expect(f.calls[0]!.url).toContain("/search/2/search/hornbacher's.json?");
     expect(f.calls[0]!.url).toContain("lat=46.877200");
     expect(await new TomTomRouter("k", f.fn).search("  ")).toEqual([]);

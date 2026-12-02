@@ -28,6 +28,9 @@ export class GodsEyeMap {
   private route: Entity | null = null;
   private dynamic: Entity[] = [];
   private readonly chase = new Follow();
+  private frameAt = Date.now();
+  private error: string | null = null;
+  private detail: "normal" | "low" = "normal";
 
   constructor(container: HTMLElement, tomtomKey: string, onRenderError?: (msg: string) => void) {
     const base = tomtomKey
@@ -62,8 +65,10 @@ export class GodsEyeMap {
     this.viewer.scene.renderError.addEventListener((_scene, err) => {
       const e = err as { name?: string; message?: string; stack?: string };
       console.error(`map render error: ${e?.name ?? ""} ${e?.message ?? String(err)} ${e?.stack ?? ""}`);
-      onRenderError?.(e?.message ?? String(err));
+      this.error = e?.message ?? String(err);
+      onRenderError?.(this.error);
     });
+    this.viewer.scene.postRender.addEventListener(() => (this.frameAt = Date.now()));
     this.car = this.viewer.entities.add({
       position: Cartesian3.fromDegrees(0, 0),
       point: { pixelSize: 18, color: Color.fromCssColorString("#1f6feb"), outlineColor: Color.WHITE, outlineWidth: 3, heightReference: HeightReference.CLAMP_TO_GROUND },
@@ -79,6 +84,33 @@ export class GodsEyeMap {
         heightReference: HeightReference.CLAMP_TO_GROUND,
       },
     });
+  }
+
+  /** When the map last drew a frame. */
+  get lastFrameAt(): number {
+    return this.frameAt;
+  }
+  get lastError(): string | null {
+    return this.error;
+  }
+  get detailLevel(): "normal" | "low" {
+    return this.detail;
+  }
+
+  /** Starts drawing again after an error stopped Cesium's render loop. */
+  restart(): void {
+    this.error = null;
+    this.frameAt = Date.now();
+    this.viewer.resize();
+    this.viewer.useDefaultRenderLoop = true;
+    this.viewer.scene.requestRender();
+  }
+
+  /** Low detail draws coarser tiles at a lower resolution, for phones that struggle. */
+  setDetail(level: "normal" | "low"): void {
+    this.detail = level;
+    this.viewer.scene.globe.maximumScreenSpaceError = level === "low" ? 4 : 2;
+    this.viewer.resolutionScale = level === "low" ? 0.75 : 1;
   }
 
   follow(at: LatLon, headingDeg: number | null): void {

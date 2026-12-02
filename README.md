@@ -8,7 +8,11 @@ built in. It's its own app, separate from Jarvis.
 Open this link on the Android phone: **https://github.com/hawpetossjustin25-collab/strate-mod/releases/latest/download/strate-mod.apk**
 
 Android asks once to allow installs from the app you opened the link in (Messenger or Chrome), then **Install**.
-Each new release installs over the old one with the same link.
+Install from the link once. After that Strate Mod updates itself: when it opens it checks the latest release's
+`update.json`, downloads the new code in the background and runs it from the next start, and it goes back to the
+last working version by itself if a new one can't start (Capgo's `@capacitor-updater`, self-hosted on these GitHub
+releases; nothing is sent to Capgo). Android only lets a new Android part (for example a new permission) install
+with the owner's tap, so for those the app shows an **Install** button that opens the new APK.
 
 ## What it does
 
@@ -78,3 +82,20 @@ The release APK is signed with a keystore that stays out of git. Point the build
 (path), `STRATE_KEYSTORE_PASSWORD` and optionally `STRATE_KEY_ALIAS` (default `stratemod`), then run
 `./gradlew assembleRelease` in `android/`. Every release must use the same keystore, or Android refuses to update
 the installed app.
+
+Every release uploads three files: `strate-mod.apk`, plus `web.zip` and `update.json` from
+`npm run build && npm run release:files`. Build with `VITE_TOMTOM_KEY` (required) and `VITE_SEATGEEK_CLIENT_ID`
+(concerts and games) set. A code-only update raises `version` in package.json but not the Android `versionName`;
+run `ALLOW_WEB_ONLY=1 npm run release:files` for it, so phones update by themselves with no Install tap. Raise `strateMod.minNative` in package.json when the code needs a newer
+Android part, so older phones get the Install button instead of code they can't run.
+
+## Self-test and Dark RSI
+
+While the app is open, `src/core/checks.ts` checks GPS, directions, TomTom search, traffic, the reports of the hoe
+cakes, the map, voice and the radio every few seconds (tap the light at the top, or say "run a self test").
+`src/core/darkrsi.ts` repairs a failed check: it records a checkpoint, tries the repairs in the order that has
+worked best on this phone, and keeps one only if that check passes and every check that passed before still passes;
+otherwise it undoes it and tries the next. A check that ever caught a problem stays in the permanent test library
+and runs every round until it passes. The safety rules (normal roads, the reroute limits, pull over when signaled)
+are checked but can never be repaired or changed by Dark RSI. Simulated Fargo-Moorhead drives are in
+`tests/drive.test.ts`.
