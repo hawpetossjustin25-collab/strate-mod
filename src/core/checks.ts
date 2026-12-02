@@ -210,8 +210,8 @@ export function buildRepairs(p: Probes): Repair[] {
       fixes: "map.render",
       title: "switched the map to low detail",
       apply: async () => {
-        await p.restartMap();
         p.setMapDetail("low");
+        await p.restartMap();
       },
       undo: async () => p.setMapDetail("normal"),
     },

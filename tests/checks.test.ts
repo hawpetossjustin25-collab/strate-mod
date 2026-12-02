@@ -129,7 +129,8 @@ describe("on-the-fly checks", () => {
     phone.mapError = "WebGL context lost";
     const rsi = new DarkRsi(buildChecks(p), buildRepairs(p), kv());
     expect((await rsi.round(true)).repaired).toEqual(["map.render"]);
-    expect(calls).toEqual(["restartMap", "restartMap", "detail:low"]);
+    // Low detail is set before the restart, so the restarted map draws at low detail.
+    expect(calls).toEqual(["restartMap", "detail:low", "restartMap"]);
     expect(phone.detail).toBe("low");
 
     const again = fakePhone();
