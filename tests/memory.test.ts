@@ -247,6 +247,16 @@ describe("LongMemory", () => {
     expect(m.prompt("dog sister")).not.toMatch(/Biscuit/);
   });
 
+  it("forgetting one fact about a dog keeps a summary about another", async () => {
+    const m = new LongMemory(new Kv(), async () => ({ summary: "You took your dog Biscuit to the vet.", memories: [] }));
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    c.command("remember that my dog Biscuit hates baths");
+    c.command("forget that my dog Biscuit hates baths");
+    c.forget();
+    await m.learnPending();
+    expect(m.prompt("dog vet")).toMatch(/vet/);
+  });
+
   it("forgetting one fact keeps a summary about a different detail", async () => {
     const m = new LongMemory(new Kv(), async () => ({ summary: "You said you volunteer at Sanford on Wednesday.", memories: [] }));
     m.remember("You volunteer at Sanford on Monday");

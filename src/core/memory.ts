@@ -102,15 +102,14 @@ function covers(by: Set<string>, of: Set<string>): boolean {
 }
 
 /**
- * The summary says the forgotten fact: it has the fact's names ("Biscuit", "Monday") and something else from it, or
- * every word when the fact names nothing. A summary about a different detail (Wednesday, not Monday) is kept.
+ * The summary says the forgotten fact: all of the fact's names ("Biscuit", "Monday") and most of its words, or every
+ * word when it names nothing. A summary about a different detail (Wednesday, or the vet, not baths) is kept.
  */
 function restates(summary: Set<string>, fact: string): boolean {
   const all = words(fact);
   const names = words(fact.split(/\s+/).slice(1).filter((w) => /^[A-Z]/.test(w)).join(" "));
   if (!names.size) return [...all].every((w) => summary.has(w));
-  const rest = [...all].filter((w) => !names.has(w));
-  return [...names].every((w) => summary.has(w)) && (!rest.length || rest.some((w) => summary.has(w)));
+  return [...names].every((w) => summary.has(w)) && covers(summary, all);
 }
 
 /** Everything but the one detail that changed ("your dentist is Lee" and "my dentist is now Park"). */
