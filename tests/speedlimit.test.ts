@@ -80,6 +80,35 @@ describe("Speed limits", () => {
     expect(t.said).toEqual(["Speed limit 35 on Main Avenue."]);
   });
 
+  it("looks right after a turn that comes just after a lookup, once the car is on the new road", async () => {
+    const t = setup((at) => (at.lat > FARGO_MOORHEAD.lat + 0.0002 ? { street: "25th Street South", limitMph: 45 } : { street: "Main Avenue", limitMph: 35 }));
+    await t.drive(90, 330);
+    const before = t.asked.length;
+    await t.drive(0, AFTER_TURN_M + 130);
+    expect(t.asked.length).toBeGreaterThan(before);
+    expect(t.said).toEqual(["Speed limit 35 on Main Avenue.", "Speed limit 45 on 25th Street South."]);
+  });
+
+  it("sees a turn without a GPS heading when the fixes come close together", async () => {
+    const said: string[] = [];
+    const limits = new SpeedLimits(
+      { roadAt: async (trail) => (bearingDeg(trail[trail.length - 2]!, trail[trail.length - 1]!) < 10 ? { street: "25th Street South", limitMph: 45 } : { street: "Main Avenue", limitMph: 35 }) },
+      { say: (x) => said.push(x) },
+    );
+    let at = FARGO_MOORHEAD;
+    let time = 0;
+    const go = async (heading: number, meters: number) => {
+      for (let gone = 0; gone < meters; gone += 5) {
+        at = destination(at, heading, 5);
+        time += 500;
+        await limits.update({ at, speedMps: 10, headingDeg: null, time });
+      }
+    };
+    await go(90, 600);
+    await go(0, 250);
+    expect(said).toEqual(["Speed limit 35 on Main Avenue.", "Speed limit 45 on 25th Street South."]);
+  });
+
   it("stays quiet when turned off", async () => {
     const t = setup(byHeading);
     t.limits.setEnabled(false);

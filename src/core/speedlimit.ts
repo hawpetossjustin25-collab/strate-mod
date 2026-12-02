@@ -32,6 +32,9 @@ export class SpeedLimits {
   private pending: number | null = null;
   private lastAt: LatLon | null = null;
   private lastHeading: number | null = null;
+  private heading: number | null = null;
+  /** Where the car turned since the last lookup. */
+  private turnAt: LatLon | null = null;
   private prev: Fix | null = null;
   private trail: LatLon[] = [];
   private asking = false;
@@ -54,17 +57,24 @@ export class SpeedLimits {
   /** Feed every GPS fix; at most one lookup runs at a time. */
   async update(fix: Fix): Promise<void> {
     const prev = this.prev;
-    const heading = fix.headingDeg ?? (prev && distanceM(prev.at, fix.at) > 8 ? bearingDeg(prev.at, fix.at) : this.lastHeading);
     // Some phones leave speed out; then it's worked out from the last fix, like the navigator does.
     const speed = fix.speedMps ?? (prev && fix.time > prev.time ? distanceM(prev.at, fix.at) / ((fix.time - prev.time) / 1000) : 0);
     this.prev = fix;
     const last = this.trail[this.trail.length - 1];
     if (!last || distanceM(last, fix.at) >= TRAIL_STEP_M) this.trail = [...this.trail, fix.at].slice(-TRAIL_POINTS);
     if (speed < MOVING_MPS) this.trail = [fix.at];
-    if (!this.enabled || this.asking || speed < MOVING_MPS || this.trail.length < 2 || !this.due(fix.at, heading)) return;
+    // Trail points are at least TRAIL_STEP_M apart, so this works even when the fixes come close together.
+    const n = this.trail.length;
+    const heading = fix.headingDeg ?? (n >= 2 ? bearingDeg(this.trail[n - 2]!, this.trail[n - 1]!) : this.heading);
+    this.heading = heading;
+    if (heading !== null && this.lastHeading !== null && !this.turnAt && turned(this.lastHeading, heading) >= TURN_DEG) {
+      this.turnAt = fix.at;
+    }
+    if (!this.enabled || this.asking || speed < MOVING_MPS || n < 2 || !this.due(fix.at)) return;
     this.asking = true;
     this.lastAt = fix.at;
     this.lastHeading = heading;
+    this.turnAt = null;
     try {
       const road = await this.roads.roadAt(this.trail);
       this.heard(road?.limitMph ?? null, road?.street ?? "");
@@ -75,12 +85,13 @@ export class SpeedLimits {
     }
   }
 
-  private due(at: LatLon, heading: number | null): boolean {
+  private due(at: LatLon): boolean {
     if (!this.lastAt) return true;
     const moved = distanceM(this.lastAt, at);
     if (this.pending !== null) return moved >= CONFIRM_M;
     if (moved >= RECHECK_M) return true;
-    return moved >= AFTER_TURN_M && heading !== null && this.lastHeading !== null && turned(this.lastHeading, heading) >= TURN_DEG;
+    // Looks once the car is AFTER_TURN_M onto the new road, so the trail ends on it.
+    return this.turnAt !== null && distanceM(this.turnAt, at) >= AFTER_TURN_M;
   }
 
   private heard(mph: number | null, street: string): void {
