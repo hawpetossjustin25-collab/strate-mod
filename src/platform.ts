@@ -58,7 +58,7 @@ export const feedFetch = async (url: string, init?: RequestInit): Promise<Respon
 };
 
 /** Speaks one line at a time; `duck` wraps each line so music can turn down while it plays. */
-/** Tells the updater this version started, so it doesn't roll back to the last one. Call before anything else. */
+/** Tells the updater this version started, so it doesn't roll back to the last one. Call once the app is running. */
 export function confirmStarted(): void {
   if (native) void CapacitorUpdater.notifyAppReady();
 }
@@ -92,12 +92,25 @@ export class PhoneSpeaker implements Speaker {
       .catch((e: unknown) => void (this.error = e instanceof Error ? e.message : String(e)));
   }
 
-  /** Drops anything stuck in the queue and stops the phone's speech engine. */
+  /** Drops anything stuck in the queue, stops the phone's speech engine and checks it can speak English again. */
   async reset(): Promise<void> {
     this.queue = Promise.resolve();
+    if (native) {
+      await TextToSpeech.stop().catch(() => undefined);
+      try {
+        const { supported } = await TextToSpeech.isLanguageSupported({ lang: "en-US" });
+        this.error = supported ? null : "the phone's speech engine has no English voice";
+      } catch (e) {
+        this.error = e instanceof Error ? e.message : String(e);
+      }
+      return;
+    }
+    if (!("speechSynthesis" in window)) {
+      this.error = "this browser can't speak";
+      return;
+    }
+    speechSynthesis.cancel();
     this.error = null;
-    if (native) await TextToSpeech.stop().catch(() => undefined);
-    else if ("speechSynthesis" in window) speechSynthesis.cancel();
   }
 }
 

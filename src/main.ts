@@ -1,6 +1,3 @@
-import { confirmStarted } from "./platform";
-confirmStarted();
-
 import { buildChecks, buildRepairs, type Probes } from "./core/checks";
 import { DarkRsi } from "./core/darkrsi";
 import { distanceM } from "./core/geo";
@@ -10,7 +7,7 @@ import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
 import { TomTomRouter } from "./core/tomtom";
 import { Updater, updateText } from "./core/updater";
-import { feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, phoneUpdates, watchGps } from "./platform";
+import { confirmStarted, feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, phoneUpdates, watchGps } from "./platform";
 import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
@@ -33,9 +30,12 @@ const map = new GodsEyeMap($("map"), KEY);
 setUpUpdates();
 
 if (!KEY) {
+  // Not confirming lets the updater put back the last version that had directions.
   status.textContent = "This build has no TomTom key, so directions are off.";
 } else {
   start(new TomTomRouter(KEY));
+  // Only a version that got this far is kept; if anything above throws, the updater rolls back on the next start.
+  confirmStarted();
 }
 
 function setUpUpdates(): void {
