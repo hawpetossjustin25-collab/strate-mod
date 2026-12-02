@@ -105,7 +105,7 @@ const YES = /^(?:yes|yeah|yea|yep|yup|sure|ok|okay|please do|do it|(?:add|save) 
 const NO = /^(?:no|nope|nah|never ?mind|nothing|not really|no thanks|don't|i didn't|cancel that)\b/;
 
 /** Which of a list was meant: "the first one", "number 2"; null for "it" or "that". */
-function pick(text: string): number | null | undefined {
+export function pick(text: string): number | null | undefined {
   const t = text.replace(/^(?:the )/, "").trim();
   if (!t || IT.test(t)) return null;
   const m = PICK.exec(text.trim()) ?? PICK.exec(t);

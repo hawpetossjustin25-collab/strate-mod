@@ -63,7 +63,8 @@ describe("Talk: planner, phone and town events", () => {
     const t = setup();
     expect(await t.hear("call mom")).toBe("Calling Mom.");
     expect(await t.hear("call mike")).toContain("Which one?");
-    expect(await t.hear("the second one")).toBeDefined();
+    expect(await t.hear("the second one")).toBe("Calling Mike Peterson.");
+    expect(await t.hear("call mike")).toContain("Which one?");
     expect(await t.hear("call the second one")).toBe("Calling Mike Peterson.");
   });
 
@@ -88,6 +89,19 @@ describe("Talk: planner, phone and town events", () => {
     t.a.cameBack();
     expect(await t.hear("no")).toBe("Okay.");
     expect(t.a.pending).toBeNull();
+    await t.hear("call mom");
+    t.c.t += CALL_ASK_MIN_MS;
+    t.a.cameBack();
+    expect(await t.hear("no they couldn't fit me in tomorrow at 3")).toBe("Okay.");
+    expect(t.a.pending).toBeNull();
+  });
+
+  it("saves and goes to the business that was called, not the first one", async () => {
+    const t = setup();
+    await t.hear("find a plumber near me");
+    expect(await t.hear("call the second one")).toBe("Calling Fargo Plumbing & Heating, 2 Main Ave.");
+    expect(await t.hear("save that number")).toBe("Saved Fargo Plumbing & Heating to your Google contacts.");
+    expect(await t.hear("take me there")).toMatch(/^Starting directions to Fargo Plumbing & Heating/);
   });
 
   it("doesn't ask after a short call", async () => {

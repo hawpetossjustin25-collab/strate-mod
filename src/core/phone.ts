@@ -50,6 +50,8 @@ export class PhoneHelper {
   found: Place[] = [];
   /** Contacts offered when a name matched more than one. */
   choices: { name: string; number: string }[] = [];
+  /** The business last called from the list, so "save that number" and "take me there" mean that one. */
+  private picked = 0;
   lastText: IncomingText | null = null;
   lastCallAt: number | null = null;
   private contactCache: { at: number; list: Contact[] } | null = null;
@@ -65,6 +67,7 @@ export class PhoneHelper {
     const found = await this.search(query, car);
     if (typeof found === "string") return found;
     this.found = found;
+    this.picked = 0;
     this.choices = [];
     const lines = found.map((p, i) => `${i + 1}, ${p.name}${car ? `, ${miles(distanceM(car, p.at))}` : ""}, ${p.phone ? sayNumber(p.phone) : "no phone number listed"}.`);
     const n = found.length === 1 ? "one place" : `${found.length} places`;
@@ -97,6 +100,7 @@ export class PhoneHelper {
     const found = await this.search(who, car);
     if (typeof found === "string") return `I don't have ${who} in your contacts, and ${lowerFirst(found).replace(/^i /, "I ")}`;
     this.found = found;
+    this.picked = Math.max(0, found.findIndex((p) => p.phone));
     const best = found.find((p) => p.phone);
     if (!best) return `I found ${found[0]!.name}, but there's no phone number listed for it.`;
     return this.dial(best.name, best.phone!, best.address);
@@ -110,13 +114,14 @@ export class PhoneHelper {
     }
     const p = at(this.found, index);
     if (!p) return this.found.length ? `I only found ${this.found.length}.` : "Search for a business first, like find a plumber near me.";
+    this.picked = this.found.indexOf(p);
     if (!p.phone) return `There's no phone number listed for ${p.name}.`;
     return this.dial(p.name, p.phone, p.address);
   }
 
   /** "Save that number": adds a business just read out to the phone's contacts. */
   async save(index: number | null): Promise<string> {
-    const p = at(this.found, index ?? 0);
+    const p = at(this.found, index ?? this.picked);
     if (!p) return "Search for a business first, like find a plumber near me. Then say save that number.";
     if (!p.phone) return `There's no phone number listed for ${p.name}, so there's nothing to save.`;
     if (!this.phone) return "Saving contacts only works in the app on your phone.";
@@ -131,9 +136,14 @@ export class PhoneHelper {
     }
   }
 
+  /** Whether this names one of the contacts just offered. */
+  matchesChoice(said: string): boolean {
+    return matchChoices(said, this.choices) != null;
+  }
+
   /** A business just read out, for "take me there". */
   pick(index: number | null): Place | null {
-    return at(this.found, index ?? 0) ?? null;
+    return at(this.found, index ?? this.picked) ?? null;
   }
 
   /** What to say for a new text; also returns an appointment if the text looks like one. */

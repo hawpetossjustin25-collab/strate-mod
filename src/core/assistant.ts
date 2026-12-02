@@ -6,7 +6,7 @@ import type { LatLon } from "./geo";
 import type { IncomingText, PhoneHelper, TextAppointment } from "./phone";
 import type { Planner } from "./planner";
 import type { Place } from "./tomtom";
-import type { Command } from "./voice";
+import { pick, type Command } from "./voice";
 import { parseWhen, sayTime } from "./when";
 
 export interface AssistResult {
@@ -38,6 +38,14 @@ export class Assistant {
 
   /** Handles a command if it's one of these, otherwise null so directions handle it. */
   async handle(cmd: Command, car: LatLon | null): Promise<AssistResult | null> {
+    const loose = cmd.kind === "unknown" ? cmd.heard : cmd.kind === "navigate" && cmd.guessed ? cmd.place : null;
+    if (loose != null && this.pending && NO_START.test(loose)) return this.confirm(false, "", car);
+    if (loose != null && this.phone.choices.length) {
+      // The answer to "which one?" after "call Mike".
+      const i = pick(loose);
+      if (i != null) return { say: await this.phone.callPick(i) };
+      if (this.phone.matchesChoice(loose)) return { say: await this.phone.call(loose, car) };
+    }
     if (this.pending?.kind === "afterCall" && (cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed))) {
       const heard = cmd.kind === "unknown" ? cmd.heard : cmd.place;
       if (parseWhen(heard, this.now())) return this.addAfterCall(heard, car);
@@ -167,5 +175,8 @@ export class Assistant {
     return { say: r.say, listen: true };
   }
 }
+
+/** "No, they couldn't fit me in tomorrow at 3" is a no, even though it names a time. */
+const NO_START = /^(?:no|nope|nah|not really|nothing|i didn't|we didn't|they couldn't|they didn't|didn't)\b/;
 
 const ORDINAL: Record<string, number> = { first: 0, second: 1, third: 2, fourth: 3, fifth: 4, "1st": 0, "2nd": 1, "3rd": 2, "4th": 3, "5th": 4, last: -1 };
