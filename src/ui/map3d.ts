@@ -5,16 +5,21 @@ import {
   Color,
   Credit,
   Entity,
+  HeadingPitchRange,
   HeightReference,
   ImageryLayer,
   Math as CMath,
+  Matrix4,
   UrlTemplateImageryProvider,
   Viewer,
 } from "cesium";
+import { Follow } from "../core/follow";
 import type { LatLon } from "../core/geo";
 import type { HoeCakesReport } from "../core/reports";
 import { VIEW_RADIUS_M, type Surroundings } from "../core/surroundings";
 import type { Route } from "../core/tomtom";
+
+const CHASE_RANGE_M = 1400; // camera distance from the point it looks at
 
 export class GodsEyeMap {
   private readonly viewer: Viewer;
@@ -22,7 +27,7 @@ export class GodsEyeMap {
   private ring: Entity;
   private route: Entity | null = null;
   private dynamic: Entity[] = [];
-  private followed = false;
+  private readonly chase = new Follow();
 
   constructor(container: HTMLElement, tomtomKey: string, onRenderError?: (msg: string) => void) {
     const base = tomtomKey
@@ -52,6 +57,8 @@ export class GodsEyeMap {
       msaaSamples: 1,
     });
     this.viewer.scene.globe.enableLighting = false;
+    const touched = () => this.chase.touched(Date.now());
+    for (const ev of ["pointerdown", "wheel", "touchstart"]) this.viewer.canvas.addEventListener(ev, touched, { passive: true });
     this.viewer.scene.renderError.addEventListener((_scene, err) => {
       const e = err as { name?: string; message?: string; stack?: string };
       console.error(`map render error: ${e?.name ?? ""} ${e?.message ?? String(err)} ${e?.stack ?? ""}`);
@@ -78,12 +85,12 @@ export class GodsEyeMap {
     const p = Cartesian3.fromDegrees(at.lon, at.lat);
     this.car.position = p as never;
     this.ring.position = p as never;
-    const heading = CMath.toRadians(headingDeg ?? 0);
-    const view = { destination: Cartesian3.fromDegrees(at.lon, at.lat, 2600), orientation: { heading, pitch: CMath.toRadians(-55), roll: 0 } };
-    // Tilted chase view: move the camera back from the car along the heading.
-    this.viewer.camera.setView(view);
-    this.viewer.camera.moveBackward(1800);
-    if (!this.followed) this.followed = true;
+    const view = this.chase.view(at, headingDeg, Date.now());
+    if (!view) return;
+    // Tilted chase view centered just ahead of the car, turned to the way it's driving.
+    const target = Cartesian3.fromDegrees(view.target.lon, view.target.lat);
+    this.viewer.camera.lookAt(target, new HeadingPitchRange(CMath.toRadians(view.headingDeg), CMath.toRadians(-50), CHASE_RANGE_M));
+    this.viewer.camera.lookAtTransform(Matrix4.IDENTITY); // hand the camera back so the driver can still drag it
   }
 
   showRoute(route: Route | null): void {
