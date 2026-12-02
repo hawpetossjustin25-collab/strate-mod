@@ -13,5 +13,7 @@ describe("screen", () => {
 
   it("still speaks everything the navigator says", () => {
     expect(main).toMatch(/say: \(text\) => speaker\.say\(text\)/);
+    // Nothing heard (or no microphone) is said out loud, since there's no text box any more.
+    expect(main).toMatch(/else speaker\.say\("I didn't hear anything/);
   });
 });

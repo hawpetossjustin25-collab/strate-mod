@@ -300,6 +300,7 @@ function start(router: TomTomRouter): void {
     try {
       const heard = await listenOnce();
       if (heard.length) await nav.hearAny(heard);
+      else speaker.say("I didn't hear anything. Press Talk and try again.");
     } finally {
       talk.classList.remove("listening");
       talk.textContent = "Talk";
