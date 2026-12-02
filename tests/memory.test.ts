@@ -576,6 +576,21 @@ describe("GeminiBrain memory", () => {
     expect(body!.contents[0]!.parts[0]!.text).toMatch(/forget these[\s\S]*- Your dog is called Max/);
   });
 
+  it("never sends Gemini a forgotten fact the conversation didn't mention", async () => {
+    const asked: string[][] = [];
+    const m = new LongMemory(new Kv(), async (_c, _k, forgotten) => {
+      asked.push([...forgotten]);
+      return { summary: "", memories: [] };
+    });
+    m.remember("Your old address is 12 Elm Street");
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    await c.ask("what's a good pizza place?");
+    c.command("forget my old address on Elm Street");
+    c.forget();
+    await m.learnPending();
+    expect(asked).toEqual([[]]);
+  });
+
   it("throws on an unreadable look back so the conversation stays waiting", async () => {
     const fetchFn: FetchFn = async () => json(200, { candidates: [{ content: { parts: [{ text: "not json" }] } }] });
     await expect(new GeminiBrain("k", fetchFn).learn([{ role: "user", text: "hi", at: 0 }], [])).rejects.toMatchObject({ kind: "down" });

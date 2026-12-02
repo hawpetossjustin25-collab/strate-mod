@@ -397,7 +397,10 @@ export class LongMemory {
       let got: Learned;
       try {
         const started = conv[0]?.at ?? -Infinity;
-        got = await this.learner(conv, this.memories, this.forgotten.filter((f) => f.at >= started).map((f) => f.text));
+        // Only what this conversation itself said: a deleted fact is never sent to Gemini on its own.
+        const heard = words(conv.map((l) => l.text).join(" "));
+        const forgotten = this.forgotten.filter((f) => f.at >= started && covers(heard, words(f.text))).map((f) => f.text);
+        got = await this.learner(conv, this.memories, forgotten);
         this.lastLearnError = null;
       } catch (e) {
         this.lastLearnError = e instanceof Error ? e.message : String(e);
