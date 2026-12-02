@@ -259,7 +259,9 @@ function choosePhone(c: Contact, want: string | null): string {
 
 function matchChoices(said: string, choices: readonly { name: string; number: string }[]) {
   const who = norm(said);
-  return choices.find((c) => sameWords(c.name, who)) ?? null;
+  const hits = choices.filter((c) => sameWords(c.name, who));
+  // "Mike" when both offered contacts are Mike still doesn't say which one.
+  return hits.length === 1 ? hits[0]! : null;
 }
 
 /** Levenshtein similarity from 0 to 1. */

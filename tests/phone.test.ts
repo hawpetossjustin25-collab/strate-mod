@@ -92,6 +92,8 @@ describe("PhoneHelper", () => {
     const phone = new FakePhone(twins);
     const { h } = helper(phone);
     expect(await h.call("mike", CAR)).toBe("I found Mike ending in 2 0 0 0 and Mike ending in 3 0 0 0. Which one? Say the first one or the second one.");
+    expect(h.matchesChoice("mike")).toBe(false);
+    expect(await h.call("mike", CAR)).toContain("Which one?");
     expect(phone.calls).toEqual([]);
   });
 
