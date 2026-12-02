@@ -147,6 +147,39 @@ describe("Voice Super Test Suite: typing", () => {
   it.each(["Hornbacher's", "1104 2nd Ave S Moorhead", "West Acres", "tell me a joke please right now"])("typed %s is a place for the map", (typed) => {
     expect(typedPlace(parseCommand(typed))).toBe(true);
   });
+  it("a typed place goes to the map even right after an answer", async () => {
+    const t = setup();
+    await t.nav.hearAny(["tell me a joke"]);
+    await t.nav.run(parseCommand("Hornbacher's"), true);
+    expect(t.chat.asked).toEqual(["tell me a joke"]);
+    expect(t.said.at(-1)).toMatch(/Hornbacher's/);
+  });
+
+  it("a typed reply still reaches the planner first, like the booking after a call", async () => {
+    const t = setup();
+    const seen: string[] = [];
+    t.nav.setAssistant(async (cmd) => {
+      seen.push(cmd.kind === "navigate" ? cmd.place : cmd.kind);
+      return { say: "Added dentist Friday at 3." };
+    }, () => undefined);
+    await t.nav.run(parseCommand("dentist Friday at 3 at Sanford"), true);
+    expect(seen).toHaveLength(1);
+    expect(t.said.at(-1)).toBe("Added dentist Friday at 3.");
+  });
+
+  it("a typed polite request searches what was asked for, without the please", async () => {
+    const t = setup();
+    const asked: string[] = [];
+    const search = t.router.search.bind(t.router);
+    t.router.search = async (...args: unknown[]) => {
+      asked.push(String(args[0]));
+      return search();
+    };
+    await t.nav.run(parseCommand("oil change please"), true);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((q) => !/please/i.test(q))).toBe(true);
+  });
+
   it.each(["call mom", "find a tire shop", "take me to Hornbacher's"])("typed %s is a command", (typed) => {
     expect(typedPlace(parseCommand(typed))).toBe(false);
   });

@@ -76,7 +76,7 @@ export function request(heard: string): string {
 }
 
 /** Typed text that is a place to go: a short guessed name or address goes straight to the map, not the conversation. */
-export function typedPlace(cmd: Command): boolean {
+export function typedPlace(cmd: Command): cmd is Extract<Command, { kind: "unknown" | "navigate" }> {
   return cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed === true);
 }
 

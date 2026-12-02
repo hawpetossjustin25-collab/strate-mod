@@ -3,7 +3,7 @@ import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./gu
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
 import { findKind, isSavedPlaceWord, placesLike, plausible, rankPlaces, resolvePlace, sayOthers, streetOf } from "./places";
-import { bestCommand, parseCommand, request, type Command } from "./voice";
+import { bestCommand, parseCommand, request, typedPlace, type Command } from "./voice";
 import type { AssistResult } from "./assistant";
 import type { BrainReply } from "./conversation";
 
@@ -151,7 +151,8 @@ export class Navigator {
     return cmd;
   }
 
-  async run(cmd: Command): Promise<void> {
+  /** `typed`: from the Where box, where a short name or address is a place to go, never conversation. */
+  async run(cmd: Command, typed = false): Promise<void> {
     if (this.assist) {
       let r: AssistResult | null;
       try {
@@ -161,6 +162,7 @@ export class Navigator {
       }
       if (r) return this.deliver(r);
     }
+    if (typed && typedPlace(cmd)) return this.navigateTo(cmd.kind === "navigate" ? cmd.place : cmd.heard);
     if (this.chat) {
       if (cmd.kind === "unknown" && cmd.heard.trim()) return this.talk(cmd.heard);
       if (cmd.kind === "navigate" && cmd.guessed && this.chat.active) return this.talk(cmd.heard ?? cmd.place);

@@ -337,7 +337,7 @@ function start(router: TomTomRouter): void {
       input.value = "";
       void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
     } else if (typedPlace(parseCommand(place)) && !(chat.available() && TYPED_QUESTION.test(place))) {
-      void nav.navigateTo(place);
+      void nav.run(parseCommand(place), true);
     } else {
       input.value = "";
       void nav.hearAny([place]);
