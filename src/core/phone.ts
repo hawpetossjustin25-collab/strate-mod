@@ -96,7 +96,10 @@ export class PhoneHelper {
       if (hits[0]) return this.dial(hits[0].name, hits[0].number);
     }
     const fromList = this.found.find((p) => p.phone && sameWords(p.name, who));
-    if (fromList) return this.dial(fromList.name, fromList.phone!);
+    if (fromList) {
+      this.picked = this.found.indexOf(fromList);
+      return this.dial(fromList.name, fromList.phone!, fromList.address);
+    }
     const found = await this.search(who, car);
     if (typeof found === "string") return `I don't have ${who} in your contacts, and ${lowerFirst(found).replace(/^i /, "I ")}`;
     this.found = found;
