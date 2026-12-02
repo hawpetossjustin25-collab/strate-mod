@@ -1,7 +1,7 @@
 {
   "name": "strate-mod",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Strate Mod: GPS navigation for Fargo-Moorhead with God's Eye View, voice destinations and the hoe cakes reports",
   "type": "module",
   "license": "MIT",
@@ -38,6 +38,7 @@
     "@capacitor/geolocation": "^8.2.6",
     "@capacitor/preferences": "^8.0.1",
     "@capgo/capacitor-updater": "8.54.2",
+    "@ebarooni/capacitor-calendar": "8.10.0",
     "cesium": "^1.148.0"
   }
 }

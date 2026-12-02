@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "com.hawpetoss.stratemod",
-  appName: "Strate Mod",
+  appName: "Lil Puppa",
   webDir: "dist",
   android: { allowMixedContent: false },
   plugins: {

@@ -20,6 +20,8 @@ export interface Place {
   at: LatLon;
   /** False for a bare street address or area; a named business or landmark otherwise. */
   poi?: boolean;
+  /** The business's phone number, as TomTom lists it. */
+  phone?: string;
 }
 
 export interface Router {
@@ -105,6 +107,7 @@ export class TomTomRouter implements Router {
         address: r.address?.freeformAddress ?? "",
         at: { lat: r.position!.lat, lon: r.position!.lon },
         poi: !!r.poi?.name,
+        ...(r.poi?.phone ? { phone: r.poi.phone } : {}),
       }));
   }
 }
@@ -144,7 +147,7 @@ interface TomTomRouteResponse {
 
 interface TomTomSearchResponse {
   results?: {
-    poi?: { name?: string };
+    poi?: { name?: string; phone?: string };
     address?: { freeformAddress?: string };
     position?: { lat: number; lon: number };
   }[];

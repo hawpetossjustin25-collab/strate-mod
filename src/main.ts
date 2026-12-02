@@ -7,10 +7,31 @@ import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
 import { TomTomRouter } from "./core/tomtom";
 import { Updater, updateText } from "./core/updater";
-import { confirmStarted, feedFetch, keepScreenOn, listenOnce, localReportStorage, PhoneSpeaker, phoneUpdates, watchGps } from "./platform";
+import { Assistant } from "./core/assistant";
+import { DowntownFargoSource, TicketmasterSource, TownEvents, type EventSource } from "./core/events";
+import { greetOnOpen } from "./core/greeting";
+import { PhoneHelper } from "./core/phone";
+import { Planner } from "./core/planner";
+import { sayTime, startOfDay } from "./core/when";
+import {
+  confirmStarted,
+  feedFetch,
+  keepScreenOn,
+  listenOnce,
+  localReportStorage,
+  openTextAccess,
+  phoneCalendar,
+  phonePort,
+  PhoneSpeaker,
+  phoneUpdates,
+  watchGps,
+  watchTexts,
+} from "./platform";
 import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
+const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | undefined) ?? "";
+const TICK_EVERY_MS = 60_000;
 const ROUND_EVERY_MS = 5_000;
 const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +49,11 @@ const store = new ReportStore(localReportStorage("strate-mod.reports"));
 const map = new GodsEyeMap($("map"), KEY);
 
 setUpUpdates();
+const hello = greetOnOpen(kv);
+if (hello) {
+  sayBox.textContent = hello;
+  speaker.say(hello);
+}
 
 if (!KEY) {
   // Not confirming lets the updater put back the last version that had directions.
@@ -224,8 +250,54 @@ function start(router: TomTomRouter): void {
   setUpHealth(rsi);
   setInterval(() => void rsi.round(), ROUND_EVERY_MS);
 
+  const planner = new Planner(router, kv, phoneCalendar());
+  const phone = new PhoneHelper(router, phonePort());
+  const sources: EventSource[] = [new DowntownFargoSource(feedFetch)];
+  if (TICKETMASTER_KEY) sources.unshift(new TicketmasterSource(TICKETMASTER_KEY, feedFetch));
+  const events = new TownEvents(sources);
+  const assistant = new Assistant(planner, phone, events);
+  nav.setAssistant((cmd, car) => assistant.handle(cmd, car), () => void listen());
+  setUpPlanner(planner, events, nav, assistant);
+
+  let wasDriving = false;
+  nav.onChange((s) => {
+    if (s.driving && !wasDriving) {
+      void assistant
+        .driveStarted(s.car)
+        .then((say) => (say ? nav.deliver({ say }) : undefined))
+        .catch(() => undefined);
+    }
+    wasDriving = s.driving;
+  });
+  setInterval(() => {
+    void assistant
+      .tick(nav.state.car)
+      .then((said) => said.forEach((say) => void nav.deliver({ say })))
+      .catch(() => undefined);
+  }, TICK_EVERY_MS);
+  void planner.refreshPhone();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const back = assistant.cameBack();
+    if (back) void nav.deliver(back);
+    void planner.refreshPhone();
+  });
+  const textBar = $("texts");
+  void watchTexts((t) => void nav.deliver(assistant.hearText(t)))
+    .then((on) => (textBar.hidden = on))
+    .catch(() => (textBar.hidden = true));
+  $("texts-on").addEventListener("click", () => {
+    textBar.hidden = true;
+    void openTextAccess();
+  });
+  $("texts-no").addEventListener("click", () => (textBar.hidden = true));
+
   const talk = $<HTMLButtonElement>("btn-talk");
-  talk.addEventListener("click", async () => {
+  let listening = false;
+  const listen = async () => {
+    if (listening) return;
+    listening = true;
+    await speaker.idle();
     talk.classList.add("listening");
     talk.textContent = "Listening…";
     try {
@@ -239,8 +311,10 @@ function start(router: TomTomRouter): void {
     } finally {
       talk.classList.remove("listening");
       talk.textContent = "Talk";
+      listening = false;
     }
-  });
+  };
+  talk.addEventListener("click", () => void listen());
   $("btn-report").addEventListener("click", () => void nav.run({ kind: "report" }));
   $("btn-stop").addEventListener("click", () => void nav.run({ kind: "stop" }));
   $<HTMLFormElement>("where").addEventListener("submit", (e) => {
@@ -255,6 +329,77 @@ function start(router: TomTomRouter): void {
     const car = nav.state.car;
     if (car) $("cnt-hc").textContent = `the hoe cakes ${store.within(car, NEARBY_M).length}`;
   }, 30_000);
+}
+
+/** The planner panel: today's and tomorrow's appointments, adding by typing, and what's going on in town. */
+function setUpPlanner(planner: Planner, events: TownEvents, nav: Navigator, assistant: Assistant): void {
+  const panel = $("planner-panel");
+  const list = $("planner-list");
+  const town = $("planner-town");
+  const note = $("planner-note");
+  const render = () => {
+    const now = Date.now();
+    const end = startOfDay(new Date(now)).getTime() + 2 * 86_400_000;
+    const items = planner.list(now - 30 * 60_000, end);
+    list.replaceChildren(
+      ...(items.length
+        ? items.map((a) => {
+            const li = document.createElement("li");
+            const text = document.createElement("span");
+            text.textContent = `${sayTime(a.start, now)}: ${a.title}${a.spot ? ` at ${a.spot.name}` : a.place ? ` at ${a.place}` : ""}`;
+            li.append(text);
+            if (a.spot) li.append(button("Go", () => void nav.navigateToPlace(a.spot!)));
+            if (a.source === "planner") li.append(button("Remove", () => void nav.deliver({ say: planner.remove(a.title) })));
+            else li.append(Object.assign(document.createElement("small"), { textContent: "phone calendar" }));
+            return li;
+          })
+        : [Object.assign(document.createElement("li"), { textContent: "Nothing today or tomorrow." })]),
+    );
+    note.textContent = planner.phoneError ? `Phone calendar: ${planner.phoneError}` : "";
+  };
+  planner.onChange(render);
+  $("btn-planner").addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    render();
+    town.replaceChildren(Object.assign(document.createElement("li"), { textContent: "Looking…" }));
+    void events.list("week").then((found) => {
+      town.replaceChildren(
+        ...(found.length
+          ? found.slice(0, 20).map((e) => {
+              const li = document.createElement("li");
+              li.append(Object.assign(document.createElement("span"), { textContent: `${sayTime(e.start, Date.now())}: ${e.name}${e.venue ? ` at ${e.venue}` : ""}` }));
+              li.append(
+                button("Add", () =>
+                  void planner.addParsed({ title: e.name, start: Math.max(e.start, Date.now() + 60_000), place: e.venue }, nav.state.car).then((r) => nav.deliver({ say: r.say })),
+                ),
+              );
+              return li;
+            })
+          : [Object.assign(document.createElement("li"), { textContent: events.errors.length ? "Couldn't reach the event listings." : "Nothing listed this week." })]),
+      );
+    });
+  });
+  $("planner-close").addEventListener("click", () => (panel.hidden = true));
+  $<HTMLFormElement>("planner-add").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>("planner-text");
+    const text = input.value.trim();
+    if (!text) return;
+    void planner.add(text, nav.state.car).then((r) => {
+      void nav.deliver({ say: r.say });
+      if (r.ok) input.value = "";
+    });
+  });
+  void assistant;
+}
+
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
 }
 
 function setUpRadio(): void {

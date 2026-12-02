@@ -2,10 +2,13 @@
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
-import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { CalendarPermissionScope, CapacitorCalendar } from "@ebarooni/capacitor-calendar";
+import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { Fix, Speaker } from "./core/navigator";
+import type { Contact, IncomingText, PhonePort } from "./core/phone";
+import type { CalendarPort } from "./core/planner";
 import type { ReportStorage } from "./core/reports";
 import { MANIFEST_URL, type UpdatePort } from "./core/updater";
 
@@ -80,6 +83,11 @@ export function phoneUpdates(): UpdatePort | null {
 
 export class PhoneSpeaker implements Speaker {
   private queue: Promise<void> = Promise.resolve();
+
+  /** Resolves once everything queued has been spoken, so listening doesn't hear the app itself. */
+  idle(): Promise<void> {
+    return this.queue.catch(() => undefined);
+  }
   /** The last speaking error, cleared by the next line that is spoken. */
   error: string | null = null;
 
@@ -175,3 +183,53 @@ export const localReportStorage = (key: string): ReportStorage => ({
   load: () => localStorage.getItem(key),
   save: (data) => localStorage.setItem(key, data),
 });
+
+interface PhoneNative {
+  listContacts(): Promise<{ contacts: Contact[] }>;
+  saveContact(o: { name: string; phone: string; address: string }): Promise<{ account: string | null }>;
+  call(o: { number: string; ask?: boolean }): Promise<{ how: "direct" | "dialer" }>;
+  textAccess(): Promise<{ enabled: boolean }>;
+  openTextAccess(): Promise<void>;
+  addListener(event: "text", fn: (t: IncomingText) => void): Promise<{ remove: () => Promise<void> }>;
+}
+const PhoneNativePlugin = registerPlugin<PhoneNative>("Phone");
+
+/** Contacts and calls through the app's own Android plugin; null in a browser. */
+export function phonePort(): PhonePort | null {
+  if (!native) return null;
+  return {
+    contacts: async () => (await PhoneNativePlugin.listContacts()).contacts,
+    save: (c) => PhoneNativePlugin.saveContact(c),
+    call: async (number) => (await PhoneNativePlugin.call({ number })).how,
+  };
+}
+
+/** Starts hearing new texts. Returns false when Notification access is off (the app then offers to open it). */
+export async function watchTexts(onText: (t: IncomingText) => void): Promise<boolean> {
+  if (!native) return false;
+  await PhoneNativePlugin.addListener("text", onText);
+  return (await PhoneNativePlugin.textAccess()).enabled;
+}
+
+export const openTextAccess = (): Promise<void> => PhoneNativePlugin.openTextAccess();
+
+/** The phone's calendar: read today's events and save new appointments. */
+export function phoneCalendar(): CalendarPort | null {
+  if (!native) return null;
+  const allow = async (scope: CalendarPermissionScope) => {
+    const { result } = await CapacitorCalendar.requestPermission({ scope });
+    if (result !== "granted") throw new Error("Calendar permission was denied");
+  };
+  return {
+    async events(from, to) {
+      await allow(CalendarPermissionScope.READ_CALENDAR);
+      const { result } = await CapacitorCalendar.listEventsInRange({ from, to });
+      return result.map((e) => ({ id: e.id, title: e.title ?? "", start: e.startDate, location: e.location, allDay: e.isAllDay }));
+    },
+    async create(e) {
+      await allow(CalendarPermissionScope.WRITE_CALENDAR);
+      const { id } = await CapacitorCalendar.createEvent({ title: e.title, startDate: e.start, endDate: e.end, location: e.location ?? undefined, alerts: [-30] });
+      return id ?? "";
+    },
+  };
+}
