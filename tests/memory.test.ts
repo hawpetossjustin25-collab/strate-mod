@@ -300,6 +300,25 @@ describe("Conversation with memory", () => {
     expect(m.all()).toEqual([expect.objectContaining({ text: "Their dog is called Max", source: "learned" })]);
   });
 
+  it("'forget everything' drops the conversation too, and a look back already running can't bring memories back", async () => {
+    let release: (l: Learned) => void = () => undefined;
+    const m = new LongMemory(new Kv(), () => new Promise<Learned>((r) => (release = r)));
+    const c = new Conversation([new EchoBrain()], new Kv(), () => "", Date.now, m);
+    m.remember("Your wife's name is Sarah");
+    m.queue(conv("my son is Leo", "Nice."));
+    const running = m.learnPending();
+    await c.ask("my dog is Max");
+    expect(c.command("forget everything")).toMatch(/Say it again/);
+    expect(c.command("forget everything")).toMatch(/erased everything/);
+    release({ summary: "Son Leo.", memories: [{ replaces: 0, text: "Your son is Leo", kind: "person", importance: 3 }] });
+    await running;
+    c.forget();
+    expect(m.all()).toEqual([]);
+    expect(m.recentSummaries()).toEqual([]);
+    expect(m.waiting()).toBe(0);
+    expect(c.history()).toEqual([]);
+  });
+
   it("hands a finished conversation to the look back, including turns the brain no longer sees", async () => {
     let t = 0;
     const learned: Line[][] = [];

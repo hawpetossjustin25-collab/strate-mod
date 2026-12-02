@@ -205,6 +205,9 @@ export class LongMemory {
     this.load();
   }
 
+  /** Bumped by every erase, so a look back already running can't bring erased memories back. */
+  private epoch = 0;
+
   setLearner(learner: Learner): void {
     this.learner = learner;
   }
@@ -275,6 +278,7 @@ export class LongMemory {
       return "ask";
     }
     this.eraseAskedAt = -Infinity;
+    this.epoch++;
     this.write(ERASED_KEY, this.snapshot());
     this.memories = [];
     this.summaries = [];
@@ -346,6 +350,7 @@ export class LongMemory {
     let done = 0;
     while (this.pending.length) {
       const conv = this.pending[0]!;
+      const epoch = this.epoch;
       let got: Learned;
       try {
         got = await this.learner(conv, this.memories);
@@ -354,6 +359,8 @@ export class LongMemory {
         this.lastLearnError = e instanceof Error ? e.message : String(e);
         return done;
       }
+      // Everything was erased while this look back ran: what it learned is erased too.
+      if (epoch !== this.epoch) return done;
       this.pending = this.pending.slice(1);
       this.apply(got, conv[conv.length - 1]?.at ?? this.now());
       done++;

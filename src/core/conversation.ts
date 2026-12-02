@@ -489,6 +489,9 @@ export class Conversation {
         const r = m.eraseAll();
         if (r === "empty") return "I don't remember anything about you yet.";
         if (r === "ask") return `That erases all ${m.all().length} things I remember about you. Say it again to erase them.`;
+        // The conversation that told it is dropped unlearned, or the look back would bring it back.
+        this.turns = [];
+        this.save();
         return "Okay, I erased everything I remembered about you. Say bring back my memories if that was a mistake.";
       }
       case "bringBack": {
