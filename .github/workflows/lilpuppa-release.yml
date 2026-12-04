@@ -1,0 +1,140 @@
+# Publishes a web update of Lil Puppa from main: the RSI's ship job starts it after pushing a tested commit (and it
+# can be run by hand). `package` (read-only) runs the full suite with no secrets, then builds with the app keys and
+# makes web.zip + update.json; `publish` runs nothing from the code, only checks the files and creates the release
+# (vX.Y.Z, one patch above the newest of the last release and package.json) with the last release's APK beside them,
+# so phones update themselves (src/core/updater.ts) and releases/latest/download/strate-mod.apk keeps working.
+# A main commit that is already released is skipped. Needs the TOMTOM_API_KEY and LILPUPPA_GEMINI_KEY secrets
+# (SEATGEEK_CLIENT_ID optional, for town events).
+name: Lil Puppa release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lilpuppa-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Test and build the web update
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.version.outputs.skip }}
+      version: ${{ steps.version.outputs.version }}
+      last: ${{ steps.version.outputs.last }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          commit=$(git rev-parse HEAD)
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          if [ "$(git rev-list -n1 "$last" 2>/dev/null)" = "$commit" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "main ($commit) is already released as $last"
+            exit 0
+          fi
+          current=$(node -p 'require("./package.json").version')
+          newest=$(printf '%s\n%s\n' "${last#v}" "$current" | sort -V | tail -1)
+          version=$(echo "$newest" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "Releasing $commit as v$version (last release $last, package.json $current)"
+
+      - name: Install Node 24
+        if: steps.version.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.version.outputs.skip != 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Full test suite, with no secrets
+        if: steps.version.outputs.skip != 'true'
+        run: npm run check
+
+      - name: Build the web update
+        if: steps.version.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VITE_TOMTOM_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          VITE_GEMINI_KEY: ${{ secrets.LILPUPPA_GEMINI_KEY }}
+          VITE_SEATGEEK_CLIENT_ID: ${{ secrets.SEATGEEK_CLIENT_ID }}
+          ALLOW_WEB_ONLY: "1"
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm run build
+          npm run release:files
+
+      - name: Keep the release files
+        if: steps.version.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lilpuppa-release-${{ github.run_id }}
+          path: |
+            release/web.zip
+            release/update.json
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: package
+    if: needs.package.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Get the release files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lilpuppa-release-${{ github.run_id }}
+          path: release
+
+      - name: Check the files and create the release
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          LAST: ${{ needs.package.outputs.last }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          test "$(jq -r .version update.json)" = "$VERSION"
+          test "$(jq -r .web.url update.json)" = "https://github.com/${GITHUB_REPOSITORY}/releases/download/v$VERSION/web.zip"
+          test "$(jq -r .web.sha256 update.json)" = "$(sha256sum web.zip | cut -d' ' -f1)"
+          gh release download "$LAST" --repo "$GITHUB_REPOSITORY" --pattern strate-mod.apk --pattern update.json \
+            --dir last
+          # the APK is reused from the last release, so main's Android part must be the one that APK was built from
+          native=$(jq -r .native.version update.json)
+          if [ "$(jq -r .native.version last/update.json)" != "$native" ]; then
+            echo "main's Android part is $native but $LAST's APK is $(jq -r .native.version last/update.json):" \
+                 "a new Android part needs a signed APK built by hand, so nothing is published" >&2
+            exit 1
+          fi
+          mv last/strate-mod.apk strate-mod.apk
+          gh release create "v$VERSION" web.zip update.json strate-mod.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$COMMIT" --title "Lil Puppa $VERSION" \
+            --notes "Automatic update from the RSI (commit $COMMIT). Phones install it by themselves at the next start."

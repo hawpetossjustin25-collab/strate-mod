@@ -1,0 +1,45 @@
+{
+  "product": "Lil Puppa",
+  "description": "An Android GPS and voice assistant app for Fargo, ND and Moorhead, MN (TypeScript, Vite, Capacitor 8; vitest tests in tests/). Talk understands directions, places, the daily planner, calls, texts, town events, speed limits, memory and general conversation; the app updates itself from GitHub releases.",
+  "test_command": [
+    "npm",
+    "run",
+    "rsi:check"
+  ],
+  "test_globs": [
+    "tests/*",
+    "tests/**"
+  ],
+  "test_pattern": "\\b(?:it|test)(?:\\.each\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\))?\\(\\s*(?:\"([^\"\\n]+)\"|'([^'\\n]+)'|`([^`\\n]+)`)",
+  "protected": [
+    "package.json",
+    "package-lock.json",
+    "scripts/*",
+    "android/**",
+    "vendor/**",
+    "capacitor.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "tsconfig.json",
+    "tests/fakes.ts",
+    "tests/assist-fakes.ts",
+    "tests/*.live.test.ts",
+    "AGENTS.md",
+    "public/**"
+  ],
+  "goals": [],
+  "scout_queries": [
+    "voice assistant navigation app",
+    "capacitor gps navigation",
+    "tomtom navigation typescript",
+    "driving voice assistant"
+  ],
+  "days": [
+    "sat",
+    "sun"
+  ],
+  "timezone": "America/Chicago",
+  "max_calls": 40,
+  "max_attempts": 6,
+  "fresh_every": 3
+}
