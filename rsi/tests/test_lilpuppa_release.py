@@ -69,3 +69,9 @@ def test_the_rsi_tests_lil_puppa_with_its_own_suite_and_guards_the_release_files
     assert not cfg.is_protected("src/core/planner.ts") and not cfg.is_protected("tests/planner.test.ts")
     assert any("rsi/tests" in str(s.get("run")) for s in yaml.safe_load(
         (ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]["rsi"]["steps"])
+
+
+def test_the_rsi_installs_everything_its_engine_imports():
+    reqs = (ROOT / "rsi" / "requirements.txt").read_text().lower()
+    for module in ("requests", "pytest", "pyyaml", "tzdata"):
+        assert module in reqs, module
