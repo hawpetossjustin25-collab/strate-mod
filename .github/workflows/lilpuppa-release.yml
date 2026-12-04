@@ -125,7 +125,16 @@ jobs:
           test "$(jq -r .version update.json)" = "$VERSION"
           test "$(jq -r .web.url update.json)" = "https://github.com/${GITHUB_REPOSITORY}/releases/download/v$VERSION/web.zip"
           test "$(jq -r .web.sha256 update.json)" = "$(sha256sum web.zip | cut -d' ' -f1)"
-          gh release download "$LAST" --repo "$GITHUB_REPOSITORY" --pattern strate-mod.apk
+          gh release download "$LAST" --repo "$GITHUB_REPOSITORY" --pattern strate-mod.apk --pattern update.json \
+            --dir last
+          # the APK is reused from the last release, so main's Android part must be the one that APK was built from
+          native=$(jq -r .native.version update.json)
+          if [ "$(jq -r .native.version last/update.json)" != "$native" ]; then
+            echo "main's Android part is $native but $LAST's APK is $(jq -r .native.version last/update.json):" \
+                 "a new Android part needs a signed APK built by hand, so nothing is published" >&2
+            exit 1
+          fi
+          mv last/strate-mod.apk strate-mod.apk
           gh release create "v$VERSION" web.zip update.json strate-mod.apk --repo "$GITHUB_REPOSITORY" \
             --target "$COMMIT" --title "Lil Puppa $VERSION" \
             --notes "Automatic update from the RSI (commit $COMMIT). Phones install it by themselves at the next start."
