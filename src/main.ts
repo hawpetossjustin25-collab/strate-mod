@@ -5,6 +5,7 @@ import { Navigator, NEARBY_M } from "./core/navigator";
 import { ReportStore } from "./core/reports";
 import { Radio } from "./core/radio";
 import { DEFAULT_SOURCES, loadSurroundings, type Surroundings } from "./core/surroundings";
+import { SpeedLimits } from "./core/speedlimit";
 import { TomTomRouter } from "./core/tomtom";
 import { Updater, updateText } from "./core/updater";
 import { Assistant } from "./core/assistant";
@@ -12,7 +13,9 @@ import { DowntownFargoSource, SeatGeekSource, TicketmasterSource, TownEvents, ty
 import { greetOnOpen } from "./core/greeting";
 import { PhoneHelper } from "./core/phone";
 import { Planner } from "./core/planner";
-import { parseCommand } from "./core/voice";
+import { parseCommand, typedForMap } from "./core/voice";
+import { brainCheck, Conversation, GeminiBrain, JarvisBrain, parseJarvisLink } from "./core/conversation";
+import { LongMemory, memoryCheck } from "./core/memory";
 import { sayTime, startOfDay } from "./core/when";
 import {
   confirmStarted,
@@ -32,6 +35,7 @@ import { GodsEyeMap } from "./ui/map3d";
 
 const KEY = (import.meta.env.VITE_TOMTOM_KEY as string | undefined) ?? "";
 const TICKETMASTER_KEY = (import.meta.env.VITE_TICKETMASTER_KEY as string | undefined) ?? "";
+const GEMINI_KEY = (import.meta.env.VITE_GEMINI_KEY as string | undefined) ?? "";
 const SEATGEEK_CLIENT_ID = (import.meta.env.VITE_SEATGEEK_CLIENT_ID as string | undefined) ?? "";
 const TICK_EVERY_MS = 60_000;
 const ROUND_EVERY_MS = 5_000;
@@ -39,7 +43,6 @@ const kv = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: st
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const status = $("status");
-const sayBox = $("say");
 const radioAudio = $<HTMLAudioElement>("radio-audio");
 const radio = new Radio(radioAudio, kv);
 let radioProgressAt = Date.now();
@@ -52,10 +55,7 @@ const map = new GodsEyeMap($("map"), KEY);
 
 setUpUpdates();
 const hello = greetOnOpen(kv);
-if (hello) {
-  sayBox.textContent = hello;
-  speaker.say(hello);
-}
+if (hello) speaker.say(hello);
 
 if (!KEY) {
   // Not confirming lets the updater put back the last version that had directions.
@@ -124,7 +124,7 @@ function setUpHealth(rsi: DarkRsi): void {
   run.addEventListener("click", async () => {
     run.disabled = true;
     try {
-      sayBox.textContent = await rsi.selfTest();
+      await rsi.selfTest();
     } finally {
       run.disabled = false;
     }
@@ -133,11 +133,9 @@ function setUpHealth(rsi: DarkRsi): void {
 
 function start(router: TomTomRouter): void {
   const nav = new Navigator(router, store, {
-    say: (text) => {
-      sayBox.textContent = text;
-      speaker.say(text);
-    },
+    say: (text) => speaker.say(text),
   });
+  const limits = new SpeedLimits(router, { say: (text) => speaker.say(text) });
   let around: Surroundings | null = null;
   let aroundAt: { lat: number; lon: number } | null = null;
   let aroundTime = 0;
@@ -176,6 +174,7 @@ function start(router: TomTomRouter): void {
       (fix) => {
         lastFixAt = Date.now();
         void nav.update(fix);
+        void limits.update(fix);
         const stale = !aroundAt || distanceM(aroundAt, fix.at) > 800 || Date.now() - aroundTime > 60_000;
         if (stale && !loadingAround) {
           loadingAround = true;
@@ -243,7 +242,23 @@ function start(router: TomTomRouter): void {
     voiceError: () => speaker.error,
     resetVoice: () => speaker.reset(),
   };
-  const rsi = new DarkRsi(buildChecks(probes), buildRepairs(probes), kv, {
+  const jarvis = new JarvisBrain(kv, feedFetch);
+  const gemini = new GeminiBrain(GEMINI_KEY, feedFetch, kv);
+  const memory = new LongMemory(kv, gemini.ready() ? (c, known, forgotten) => gemini.learn(c, known, forgotten) : null);
+  const chat = new Conversation([gemini, jarvis], kv, () => {
+    const s = nav.state;
+    const where = s.car ? `The car is at latitude ${s.car.lat.toFixed(3)}, longitude ${s.car.lon.toFixed(3)}.` : "The car's location isn't known yet.";
+    const going = s.destination ? ` Directions are on to ${s.destination.name}.` : "";
+    const limit = limits.here ? ` The speed limit here is ${limits.here} mph.` : "";
+    return `It is ${new Date().toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${where}${going}${limit}`;
+  }, Date.now, memory);
+  nav.setChat(chat);
+  const brain = brainCheck(chat);
+  const remembering = memoryCheck(memory);
+  // A conversation left over from before a restart is learned from now, not only at the next question.
+  chat.history();
+  void memory.learnPending();
+  const rsi = new DarkRsi([...buildChecks(probes), brain.check, remembering.check], [...buildRepairs(probes), brain.repair, remembering.repair], kv, {
     onProblem: (_c, text) => speaker.say(text),
     onRecovered: (_c, text) => speaker.say(text),
   });
@@ -260,6 +275,7 @@ function start(router: TomTomRouter): void {
   const events = new TownEvents(sources);
   const assistant = new Assistant(planner, phone, events);
   nav.setAssistant((cmd, car) => assistant.handle(cmd, car), () => void listen());
+  nav.setSuggestions((list) => assistant.offer(list));
   setUpPlanner(planner, events, nav, assistant);
 
   let wasDriving = false;
@@ -305,12 +321,8 @@ function start(router: TomTomRouter): void {
     talk.textContent = "Listening…";
     try {
       const heard = await listenOnce();
-      if (heard.length) {
-        sayBox.textContent = `“${heard[0]}”`;
-        await nav.hearAny(heard);
-      } else {
-        sayBox.textContent = "I didn't hear anything.";
-      }
+      if (heard.length) await nav.hearAny(heard);
+      else speaker.say("I didn't hear anything. Press Talk and try again.");
     } finally {
       talk.classList.remove("listening");
       talk.textContent = "Talk";
@@ -324,10 +336,13 @@ function start(router: TomTomRouter): void {
     e.preventDefault();
     const input = $<HTMLInputElement>("dest");
     const place = input.value.trim();
-    // Typing works like Talk ("call mom", "find a plumber"); anything else is a place to go.
+    // Typing works like Talk ("call mom", "find a plumber", questions); anything else is a place to go.
     if (!place) return;
-    if (parseCommand(place).kind === "unknown") {
-      void nav.navigateTo(place);
+    if (parseJarvisLink(place)) {
+      input.value = "";
+      void jarvis.connect(place).then((said) => speaker.say(said), () => speaker.say("I couldn't reach Jarvis with that link."));
+    } else if (typedForMap(place, chat.available())) {
+      void nav.run(parseCommand(place), true);
     } else {
       input.value = "";
       void nav.hearAny([place]);

@@ -1,7 +1,7 @@
 {
   "name": "strate-mod",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.24",
   "description": "Strate Mod: GPS navigation for Fargo-Moorhead with God's Eye View, voice destinations and the hoe cakes reports",
   "type": "module",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "test:live": "vitest run tests/places.live.test.ts",
+    "test:live": "vitest run tests/places.live.test.ts tests/finder.live.test.ts tests/speedlimit.live.test.ts tests/conversation.live.test.ts",
     "typecheck": "tsc --noEmit",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",

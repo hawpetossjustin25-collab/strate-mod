@@ -1,8 +1,13 @@
 /** What the driver said, turned into one command. Wording for police is always "the hoe cakes". */
+import { parseMemoryRequest } from "./memory";
+
+// "I need a tire shop": a place, unless it answers "did you book anything?" ("I need a follow-up Friday at 3").
+const NEED = /^(?:i need|i'm looking for|im looking for|i am looking for|looking for|we need|i want|i'm hungry for|im hungry for)(?: to find)? ((?:a|an|some|the nearest|the closest|a good|the best|a cheap) .+)$/;
+
 export type EventsWhen = "today" | "tonight" | "tomorrow" | "weekend" | "week";
 
 export type Command =
-  | { kind: "navigate"; place: string; guessed?: true }
+  | { kind: "navigate"; place: string; guessed?: true; need?: true; heard?: string }
   | { kind: "report" }
   | { kind: "clear" }
   | { kind: "pullOver" }
@@ -42,6 +47,9 @@ const NAVIGATE: readonly RegExp[] = [
   /^how (?:do|can|would|should) (?:i|we) (?:get|go|drive) to (.+)$/,
   /^(?:what's|what is|whats) the (?:way|route|best way|fastest way) to (.+)$/,
   /^(?:where is|where's|wheres|find me|find|search for|look up|locate)(?: the| a| an)? (.+)$/,
+  NEED,
+  /^where (?:can|could|do|should|would) (?:i|we) (?:get|find|buy|grab|go for) (.+)$/,
+  /^(?:is there|are there|is there a|any)(?: a| an| any| some)? (.+?) (?:near me|nearby|around here|close by|close|in town)$/,
   /^(?:navigate|navigation|directions|take me|bring me)(?: me)? (.+)$/,
   /^((?:the |a )?(?:nearest|closest) .+)$/,
 ];
@@ -49,6 +57,9 @@ const NAVIGATE: readonly RegExp[] = [
 const NOT_A_PLACE =
   /^(?:play|pause|turn|volume|louder|quieter|radio|music|song|what|why|who|when|how|is|are|am|do|does|did|can|could|should|will|thanks|thank|hello|hi|hey|yes|yeah|no|nope|ok|okay|help|repeat|say|tell|call|text|open|close|start|cancel|stop|never|nothing|i|it|that|this)\b/;
 const MAX_GUESS_WORDS = 6;
+/** Words that make a short sentence a question or conversation, not a place ("can you explain how engines work"). */
+const CONVERSATIONAL =
+  /\b(?:explain|describe|teach|joke|jokes|story|stories|riddle|fact|facts|think|thinks|mean|means|meaning|opinion|believe|feel|feeling|talk|chat|recommend|suggest|history|weather|difference|bored|lonely|remember|forget|favorite|favourite)\b|\bi (?:like|love|hate|prefer)\b|\bmy [\w']+(?: [\w']+)? (?:is|are|was|were|has|have|plays|likes|loves|hates|works|lives|goes)\b|\bmy (?:son|daughter|wife|husband|kids?|mom|mother|dad|father|brother|sister|boyfriend|girlfriend|grandma|grandpa|boss|dog|cat)\b/;
 const HOE_CAKES = /\b(?:the )?ho(?:e|w|ll)?[ -]?cakes?\b/;
 
 export function normalize(heard: string): string {
@@ -59,6 +70,39 @@ export function normalize(heard: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[.,]+$/, "");
+}
+
+/** Ending the conversation: "start over", "new conversation", "forget that". */
+export const START_OVER = /^(?:start over|new conversation|forget (?:that|it|this conversation|what i said)|change the subject)$/;
+
+/** request() keeping the driver's capitals, for words that are kept ("remember my wife is Sarah"). */
+export function asked(heard: string): string {
+  return heard
+    .trim()
+    .replace(/[’']/g, "'")
+    .replace(/[.!?]+$/, "")
+    .replace(new RegExp(FILLER.source, "i"), "")
+    .replace(new RegExp(TRAILING.source, "i"), "")
+    .trim();
+}
+
+/** What was asked without wake words, filler or "please": "Hey Lil Puppa, start over please" is "start over". */
+export function request(heard: string): string {
+  return normalize(heard).replace(FILLER, "").replace(TRAILING, "").trim();
+}
+
+/** Typed text that is a place to go: a short guessed name or address goes straight to the map, not the conversation. */
+export function typedPlace(cmd: Command): cmd is Extract<Command, { kind: "unknown" | "navigate" }> {
+  return cmd.kind === "unknown" || (cmd.kind === "navigate" && cmd.guessed === true);
+}
+
+/** Typed text that is a question rather than a place, which the conversation answers when a brain is reachable. */
+const TYPED_QUESTION = /\?\s*$|^(?:what|what's|why|who|who's|when|how|is|are|can|could|would|will|tell|do|does|did|explain|hi|hello|hey)\b/i;
+
+/** Where-box text that goes straight to the map; memory requests and (with a brain) questions go to Talk instead. */
+export function typedForMap(text: string, canTalk: boolean): boolean {
+  if (!typedPlace(parseCommand(text)) || parseMemoryRequest(asked(text)) || START_OVER.test(request(text))) return false;
+  return !(canTalk && (TYPED_QUESTION.test(text) || CONVERSATIONAL.test(request(text))));
 }
 
 export function parseCommand(heard: string): Command {
@@ -74,6 +118,8 @@ export function parseCommand(heard: string): Command {
   }
   if (/\b(?:self[ -]?test|system check|health check|test yourself|dark rsi|diagnostics?)\b/.test(s)) return { kind: "selfTest" };
   const req = s.replace(FILLER, "").replace(TRAILING, "").trim();
+  // "Bring back my memories", "erase my memories": for memory, which Talk handles, never a place.
+  if (parseMemoryRequest(req)) return { kind: "unknown", heard };
   if (/^(?:stop|cancel|end|quit|exit)(?: the| my)? (?:navigation|directions|route|navigating|trip)$|^(?:stop|cancel)$/.test(req)) {
     return { kind: "stop" };
   }
@@ -83,12 +129,12 @@ export function parseCommand(heard: string): Command {
   if (assist) return assist;
   for (const re of NAVIGATE) {
     const place = cleanPlace(re.exec(req)?.[1]);
-    if (place) return { kind: "navigate", place };
+    if (place) return re === NEED ? { kind: "navigate", place, need: true } : { kind: "navigate", place };
   }
   const words = req.split(" ").length;
-  if (req && words <= MAX_GUESS_WORDS && !NOT_A_PLACE.test(req)) {
+  if (req && words <= MAX_GUESS_WORDS && !NOT_A_PLACE.test(req) && !CONVERSATIONAL.test(req)) {
     const place = cleanPlace(req);
-    if (place) return { kind: "navigate", place, guessed: true };
+    if (place) return { kind: "navigate", place, guessed: true, heard };
   }
   return { kind: "unknown", heard };
 }
@@ -177,8 +223,8 @@ function parseAssist(s: string, req: string): Command | null {
 function cleanPlace(raw: string | undefined): string {
   return (raw ?? "")
     .replace(TRAILING, "")
-    .replace(/^(?:the|a|an) /, "")
-    .replace(/[,.]+$/, "")
+    .replace(/^(?:a good|a cheap|the best|the|a|an|some|any) /, "")
+    .replace(/[,.?]+$/, "")
     .trim();
 }
 

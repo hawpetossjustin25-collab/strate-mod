@@ -5,7 +5,7 @@
 // tried first next time. Checks in a protected area (the driving-safety rules) can never get a repair.
 import type { KeyValue } from "./radio";
 
-export type Area = "gps" | "directions" | "search" | "traffic" | "reports" | "map" | "voice" | "radio" | "safety";
+export type Area = "gps" | "directions" | "search" | "traffic" | "reports" | "map" | "voice" | "radio" | "brain" | "safety";
 
 /** Areas Dark RSI may test but never change. */
 export const PROTECTED_AREAS: readonly Area[] = ["safety"];

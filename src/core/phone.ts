@@ -2,7 +2,7 @@
 // business to the phone's (Google) contacts, and reading incoming texts out loud.
 import type { LatLon } from "./geo";
 import { distanceM, miles } from "./geo";
-import { plausible, rankPlaces, resolvePlace } from "./places";
+import { findKind, plausible, rankPlaces, resolvePlace } from "./places";
 import type { Place, Router } from "./tomtom";
 import { parseWhen, sayTime } from "./when";
 
@@ -139,6 +139,13 @@ export class PhoneHelper {
     }
   }
 
+  /** Directions started with a list of places like it: "call the second one", "take me to the third one". */
+  offer(list: readonly Place[]): void {
+    this.found = [...list];
+    this.picked = 0;
+    this.choices = [];
+  }
+
   /** Whether this names one of the contacts just offered. */
   matchesChoice(said: string): boolean {
     return matchChoices(said, this.choices) != null;
@@ -188,14 +195,20 @@ export class PhoneHelper {
   private async search(query: string, car: LatLon | null): Promise<Place[] | string> {
     if (!car) return "I don't have your location yet. Try again once the map shows your car.";
     const q = resolvePlace(query);
+    let kind: Awaited<ReturnType<typeof findKind>> = null;
+    try {
+      kind = await findKind(this.router, q.query, car);
+    } catch {
+      kind = null;
+    }
     let found: Place[];
     try {
-      found = await this.router.search(q.query, car);
+      found = kind ? kind.places : await this.router.search(q.query, car);
     } catch {
       return "I can't reach the map service right now. Try again in a minute.";
     }
     const isPoi = (p: Place) => p.poi !== false;
-    const ranked = rankPlaces(found.filter((p) => isPoi(p) && plausible(p, q, isPoi)), q, car, isPoi);
+    const ranked = kind ? found : rankPlaces(found.filter((p) => isPoi(p) && plausible(p, q, isPoi)), q, car, isPoi);
     const withPhone = ranked.filter((p) => p.phone);
     const list = (withPhone.length ? [...withPhone, ...ranked.filter((p) => !p.phone)] : ranked).slice(0, MAX_RESULTS);
     return list.length ? list : `I couldn't find ${query} around Fargo-Moorhead.`;

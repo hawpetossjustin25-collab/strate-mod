@@ -2,9 +2,20 @@ import { bearingDeg, distanceM, METERS_PER_MILE, miles, nearestOnPath, type LatL
 import { freeDriveAround, planAround, PULL_OVER_SAY, remainingTimeS } from "./guidance";
 import type { ReportStore } from "./reports";
 import type { Place, Route, Router } from "./tomtom";
-import { isSavedPlaceWord, plausible, rankPlaces, resolvePlace } from "./places";
-import { bestCommand, parseCommand, type Command } from "./voice";
+import { findKind, isSavedPlaceWord, placesLike, plausible, rankPlaces, resolvePlace, sayOthers, streetOf } from "./places";
+import { asked, bestCommand, parseCommand, request, START_OVER, typedPlace, type Command } from "./voice";
 import type { AssistResult } from "./assistant";
+import type { BrainReply } from "./conversation";
+
+/** Ordinary questions and conversation (src/core/conversation.ts). */
+export interface Chat {
+  ask(text: string): Promise<BrainReply>;
+  /** Right after an answer, so a short follow-up isn't taken for a place name. */
+  readonly active: boolean;
+  forget(): void;
+  /** Memory requests like "remember that ...": the spoken answer, or null for ordinary conversation. */
+  command?(said: string): string | null;
+}
 
 export interface Fix {
   at: LatLon;
@@ -58,6 +69,7 @@ export class Navigator {
   private fastSince: number | null = null;
   private slowSince: number | null = null;
   private prev: Fix | null = null;
+  private suggest: ((list: Place[]) => void) | null = null;
   private lastCheck = -Infinity;
   private warned = new Set<string>();
   private spokenTurns = new Set<number>();
@@ -67,6 +79,7 @@ export class Navigator {
   private selfTest: (() => Promise<string>) | null = null;
   private assist: ((cmd: Command, car: LatLon | null) => Promise<AssistResult | null>) | null = null;
   private listenAgain: (() => void) | null = null;
+  private chat: Chat | null = null;
 
   constructor(
     private readonly router: Router,
@@ -87,10 +100,20 @@ export class Navigator {
     this.selfTest = fn;
   }
 
+  /** Gets the list read out after directions start ([the destination, ...places like it]) for "the second one". */
+  setSuggestions(fn: (list: Place[]) => void): void {
+    this.suggest = fn;
+  }
+
   /** The planner, phone and town events: tried before directions for every command. */
   setAssistant(fn: (cmd: Command, car: LatLon | null) => Promise<AssistResult | null>, listen: () => void): void {
     this.assist = fn;
     this.listenAgain = listen;
+  }
+
+  /** Questions and conversation go here instead of "didn't understand". */
+  setChat(chat: Chat): void {
+    this.chat = chat;
   }
 
   /** Speaks a result from the assistant (a reminder, a text) and follows it up. */
@@ -130,7 +153,8 @@ export class Navigator {
     return cmd;
   }
 
-  async run(cmd: Command): Promise<void> {
+  /** `typed`: from the Where box, where a short name or address is a place to go, never conversation. */
+  async run(cmd: Command, typed = false): Promise<void> {
     if (this.assist) {
       let r: AssistResult | null;
       try {
@@ -139,6 +163,11 @@ export class Navigator {
         r = cmd.kind === "navigate" || cmd.kind === "unknown" ? null : { say: "Sorry, that didn't work. Try again in a minute." };
       }
       if (r) return this.deliver(r);
+    }
+    if (typed && typedPlace(cmd)) return this.navigateTo(cmd.kind === "navigate" ? cmd.place : cmd.heard);
+    if (this.chat) {
+      if (cmd.kind === "unknown" && cmd.heard.trim()) return this.talk(cmd.heard);
+      if (cmd.kind === "navigate" && cmd.guessed && this.chat.active) return this.talk(cmd.heard ?? cmd.place);
     }
     switch (cmd.kind) {
       case "navigate":
@@ -203,6 +232,18 @@ export class Navigator {
       return this.say(`I don't have ${place.replace(/^my /, "")} saved. Say the address, like take me to 1104 2nd Ave S, Moorhead.`);
     }
     const q = resolvePlace(place);
+    let kind: Awaited<ReturnType<typeof findKind>> = null;
+    try {
+      kind = await findKind(this.router, q.query, car);
+    } catch {
+      kind = null; // TomTom's category search failed: the name search below still runs
+    }
+    if (kind) {
+      const best = kind.places[0]!;
+      const street = streetOf(best.address);
+      await this.navigateToPlace(best, `The closest ${kind.kind.toLowerCase()} is ${best.name}${street ? ` at ${street}` : ""}.`);
+      return this.offerOthers(best, kind.places, car);
+    }
     let found: Place[];
     try {
       found = await this.router.search(q.query, car);
@@ -213,17 +254,36 @@ export class Navigator {
     const isPoi = (p: Place) => p.poi !== false;
     const best = rankPlaces(found.filter((p) => plausible(p, q, isPoi)), q, car, isPoi)[0];
     if (!best) {
+      // A short sentence that wasn't a place, like "tell me a joke": it's conversation after all.
+      if (guessed && this.chat) return this.talk(place);
       return this.say(
         guessed
           ? `Sorry, I heard "${place}" but couldn't find a place by that name. Say where to go, like take me to Hornbacher's.`
           : `I couldn't find ${place} around Fargo-Moorhead. Try the name with the street, like Hornbacher's on 8th Street.`,
       );
     }
-    return this.navigateToPlace(best);
+    await this.navigateToPlace(best);
+    return this.offerOthers(best, [], car);
+  }
+
+  /** After directions start, reads out a few other places that do the same thing, for "the second one". */
+  private async offerOthers(best: Place, pool: readonly Place[], car: LatLon): Promise<void> {
+    if (this.s.destination !== best) return;
+    let list: Place[] = [];
+    if (best.poi !== false) {
+      try {
+        list = await placesLike(this.router, best, pool, car);
+      } catch {
+        // Directions already started; the earlier list is still replaced below so "save that number" means this place.
+      }
+    }
+    if (this.s.destination !== best) return;
+    this.suggest?.(best.poi === false ? [] : [best, ...list]);
+    if (list.length) this.say(sayOthers(list, car));
   }
 
   /** Starts directions to a place already found (a business, an event's venue, an appointment). */
-  async navigateToPlace(best: Place): Promise<void> {
+  async navigateToPlace(best: Place, lead = ""): Promise<void> {
     const car = this.s.car;
     if (!car) return this.say("I don't have your location yet. Try again once the map shows your car.");
     try {
@@ -239,7 +299,7 @@ export class Navigator {
     this.offRouteFixes = 0;
     this.lastCheck = -Infinity;
     const r = this.s.route;
-    this.say(`Starting directions to ${best.name}, ${miles(r.lengthM)}, about ${Math.max(1, Math.round(r.timeS / 60))} minutes.`);
+    this.say(`${lead ? `${lead} ` : ""}Starting directions to ${best.name}, ${miles(r.lengthM)}, about ${Math.max(1, Math.round(r.timeS / 60))} minutes.`);
     await this.check(this.s.car ?? car);
   }
 
@@ -355,6 +415,19 @@ export class Navigator {
     const along = nearestOnPath(r.path, car).alongM;
     const min = Math.max(1, Math.round(remainingTimeS(r, car) / 60));
     this.say(`${miles(Math.max(0, r.lengthM - along))} to ${this.s.destination.name}, about ${min} minutes.`);
+  }
+
+  private async talk(heard: string): Promise<void> {
+    const chat = this.chat!;
+    if (START_OVER.test(request(heard))) {
+      chat.forget();
+      return this.say("Okay, starting fresh.");
+    }
+    const said = chat.command?.(asked(heard));
+    if (said) return this.say(said);
+    const r = await chat.ask(heard);
+    if (r.text) this.say(r.text);
+    if (r.navigate) await this.navigateTo(r.navigate);
   }
 
   private say(text: string): void {

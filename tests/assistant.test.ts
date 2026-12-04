@@ -87,6 +87,15 @@ describe("Talk: planner, phone and town events", () => {
     await t.hear("call mom");
     t.c.t += CALL_ASK_MIN_MS;
     t.a.cameBack();
+    expect(await t.hear("i need a follow-up friday at 3")).toMatch(/^Added follow-up, Friday at 3 PM\./);
+    await t.hear("call mom");
+    t.c.t += CALL_ASK_MIN_MS;
+    t.a.cameBack();
+    expect(await t.hear("take me to sanford at 3 pm")).not.toMatch(/^Added/);
+    expect(t.a.pending?.kind).toBe("afterCall");
+    await t.hear("call mom");
+    t.c.t += CALL_ASK_MIN_MS;
+    t.a.cameBack();
     expect(await t.hear("no")).toBe("Okay.");
     expect(t.a.pending).toBeNull();
     await t.hear("call mom");
