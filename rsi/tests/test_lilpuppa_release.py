@@ -75,3 +75,34 @@ def test_the_rsi_installs_everything_its_engine_imports():
     reqs = (ROOT / "rsi" / "requirements.txt").read_text().lower()
     for module in ("requests", "pytest", "pyyaml", "tzdata"):
         assert module in reqs, module
+
+
+def test_publishing_stops_when_the_android_part_is_newer_than_the_reused_apk():
+    wf, _ = _workflow("lilpuppa-release.yml")
+    run = wf["jobs"]["publish"]["steps"][-1]["run"]
+    assert "--pattern update.json" in run and "last/update.json" in run and ".native.version" in run
+    assert run.index("exit 1") < run.index("gh release create")
+
+
+def test_parameterized_vitest_tests_count_for_the_removed_test_gate(tmp_path):
+    import re
+    from rsi import engine
+    cfg = config.load(ROOT)
+    pat = re.compile(cfg.test_pattern, re.M)
+    text = (ROOT / "tests" / "finder.test.ts").read_text()
+    names = [next(g for g in m.groups() if g) for m in pat.finditer(text)]
+    assert "'%s' goes to the closest %s and offers others" in names
+    assert "keeps names the same way however they're written" in names or any("'" in n for n in names)
+    assert len(names) == len(re.findall(r"\bit(?:\.each)?\(", text))
+    sample = 'it.each([\n  ["a (b)", 1],\n  ["c", 2],\n])("adds %s", (x) => {});\nit("plain", () => {});\n'
+    assert [next(g for g in m.groups() if g) for m in pat.finditer(sample)] == ["adds %s", "plain"]
+    root = tmp_path / "r"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "x.test.ts").write_text(sample)
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    got = engine.test_names(root, cfg)
+    assert got[("tests/x.test.ts", "adds %s")] == 1 and got[("tests/x.test.ts", "plain")] == 1
+    for path in sorted((ROOT / "tests").glob("*.test.ts")):  # every Lil Puppa test, however deep its cases nest
+        text = path.read_text()
+        assert len(pat.findall(text)) == len(re.findall(r"^\s*(?:it|test)(?:\.each)?\(", text, re.M)), path.name
