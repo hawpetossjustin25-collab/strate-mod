@@ -32,7 +32,9 @@ scripts/release-files.sh   web.zip + update.json for a release
   goals, then projects found on GitHub, else Gemini's own idea), writes its deep doc in `docs/rsi/`, builds the next
   stage in a clean copy, runs `npm run rsi:check` and fixes until it passes, then gates and a second review. The
   `improve` job is read-only; `verify` runs the suite again with no secrets; `ship` pushes the one commit and starts
-  the release. Needs the `GEMINI_API_KEY` secret (`GEMINI_API_KEY_2` optional). Engine tests: `rsi/tests`
+  the release. With the `AWS_BEARER_TOKEN_BEDROCK` secret it writes with Amazon Ergo 1.0
+  (`rsi.llm.Ergo`, Bedrock in us-east-2, model `us.amazon.ergo-1.0`) and never falls back to Gemini; otherwise it
+  needs the `GEMINI_API_KEY` secret (`GEMINI_API_KEY_2` optional). Engine tests: `rsi/tests`
   (`python -m pytest -q rsi/tests`).
 - **Release** (`.github/workflows/lilpuppa-release.yml`): tests with no keys, builds with `TOMTOM_API_KEY`,
   `LILPUPPA_GEMINI_KEY` and `SEATGEEK_CLIENT_ID`, and publishes `vX.Y.Z` (one patch up) with web.zip, update.json and
