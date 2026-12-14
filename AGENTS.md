@@ -29,8 +29,9 @@ scripts/release-files.sh   web.zip + update.json for a release
 - **RSI** (`rsi/`, the same engine as Jarvis Book Writer and InsanePrime; settings `.rsi.json`; workflow
   `.github/workflows/lilpuppa-rsi.yml`, every 4 hours on Saturday and Sunday, America/Chicago, since InsanePrime has
   the Gemini keys on weekdays): picks one improvement (a failing suite, then the owner's issues labelled `rsi`, then
-  goals, then projects found on GitHub, else Gemini's own idea), writes its deep doc in `docs/rsi/`, builds the next
-  stage in a clean copy, runs `npm run rsi:check` and fixes until it passes, then gates and a second review. The
+  goals, then projects found on GitHub, else Gemini's own idea), writes its deep doc in `docs/rsi/` (stages with to-do lists; the
+  whole plan is reviewed and rewritten until it's ready, then the model explains how the stage is built in code),
+  builds the next stage in a clean copy, runs `npm run rsi:check` and fixes until it passes, then gates and a second review. The
   `improve` job is read-only; `verify` runs the suite again with no secrets; `ship` pushes the one commit and starts
   the release. With the `AWS_BEARER_TOKEN_BEDROCK` secret it writes with Amazon Ergo 1.0
   (`rsi.llm.Ergo`, Bedrock in us-east-2, model `us.amazon.ergo-1.0`) and never falls back to Gemini; otherwise it
